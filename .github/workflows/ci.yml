@@ -17,8 +17,16 @@ permissions:
 jobs:
   build:
     name: Build, test, and auval
-    runs-on: macos-latest
+    # macos-latest is macOS 26. Its SDK marks CGWindowListCreateImage unavailable,
+    # and JUCE 7.0.14 juceaide still calls it. macos-14 is retired. The macOS 15
+    # image's Xcode 16.4 SDK still accepts the call (JUCE suppresses the
+    # deprecation warning). MACOSX_DEPLOYMENT_TARGET is exported so the nested
+    # juceaide build keeps a deployment target below that obsolescence.
+    runs-on: macos-15
     timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
 
     steps:
       - name: Checkout
@@ -28,7 +36,14 @@ jobs:
         run: |
           set -euo pipefail
           sw_vers
+          if [[ ! -d "${DEVELOPER_DIR}" ]]; then
+            echo "Xcode 16.4 is required to build JUCE 7 against the macOS 15 SDK"
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
           xcodebuild -version
+          xcrun --show-sdk-path
+          xcrun --show-sdk-version
           cmake --version
           brew list ninja >/dev/null 2>&1 || brew install ninja
 

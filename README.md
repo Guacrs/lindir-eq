@@ -27,7 +27,14 @@ Reported latency is 0 samples. Output gain is −24 dB to +24 dB and ramps over 
 
 ## Build
 
-Needs a Mac with Xcode, CMake 3.22 or newer, and Ninja. The Audio Unit target is macOS-only. Configure a universal binary the same way CI does:
+Needs a Mac with Xcode, CMake 3.22 or newer, and Ninja. The Audio Unit target is macOS-only. CI uses the `macos-15` runner and Xcode 16.4. JUCE 7 still calls `CGWindowListCreateImage`, which the macOS 26 SDK marks unavailable, so a newer default Xcode has to be pointed at the 16.4 toolchain first:
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+export MACOSX_DEPLOYMENT_TARGET=11.0
+```
+
+Configure a universal binary the same way CI does:
 
 ```bash
 cmake -S . -B build -G Ninja \
