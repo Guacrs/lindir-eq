@@ -28,6 +28,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
         bands[index].q = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::q));
         bands[index].slope = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::slope));
         bands[index].solo = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::solo));
+        bands[index].placement = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::stereo));
     }
 }
 
@@ -183,6 +184,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::solo), 1 },
             label + "Solo",
             false));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::stereo), 1 },
+            label + "Placement",
+            stereoPlacementNameList(),
+            static_cast<int>(StereoPlacement::stereo)));
     }
 
     return { parameters.begin(), parameters.end() };
@@ -220,6 +227,12 @@ BandTarget PluginState::bandTarget(int index) const noexcept
 
     if (band.solo != nullptr)
         target.solo = band.solo->load() >= 0.5f;
+
+    if (band.placement != nullptr)
+    {
+        const int placementIndex = juce::jlimit(0, stereoPlacementCount - 1, juce::roundToInt(band.placement->load()));
+        target.placement = static_cast<StereoPlacement>(placementIndex);
+    }
 
     return target;
 }

@@ -150,6 +150,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     content->addAndMakeVisible(panel);
     display.onSelectionChanged = [this] (int index) { selectBand(index); };
     panel.onDeleted = [this] { display.deleteSelection(); };
+    panel.onPlacementChanged = [this] (int placementIndex) { display.setGroupPlacement(placementIndex); };
 
     analyzerBox.setJustificationType(juce::Justification::centredLeft);
     juce::StringArray analyzerNames;
@@ -476,7 +477,7 @@ void PluginEditor::layoutContent(int width, int height)
     const auto plot = display.getPlotBounds().translated(static_cast<float>(display.getX()),
                                                          static_cast<float>(display.getY()));
     const int panelWidth = juce::jlimit(260, 320, getWidth() / 4);
-    const int panelHeight = 236;
+    const int panelHeight = 274;
     auto panelBounds = plot.toNearestInt().removeFromTop(panelHeight + 16).removeFromRight(panelWidth + 16).reduced(10);
     panel.setBounds(panelBounds);
 }

@@ -396,7 +396,19 @@ void EqDisplay::paint(juce::Graphics& g)
             continue;
 
         g.setColour(palette::band(index).withAlpha(index == selectedBand ? 0.55f : 0.28f));
-        g.strokePath(bandPaths[index], juce::PathStrokeType(index == selectedBand ? 1.6f : 1.15f));
+        const auto place = processor.getState().bandTarget(index).placement;
+
+        if (place == StereoPlacement::stereo)
+        {
+            g.strokePath(bandPaths[index], juce::PathStrokeType(index == selectedBand ? 1.6f : 1.15f));
+        }
+        else
+        {
+            juce::Path dashed;
+            const float dashes[] = { 6.0f, 4.0f };
+            juce::PathStrokeType(index == selectedBand ? 1.6f : 1.2f).createDashedStroke(dashed, bandPaths[index], dashes, 2);
+            g.fillPath(dashed);
+        }
     }
 
     const int solo = firstSoloBand(cachedTargets, maxBands);
@@ -450,8 +462,12 @@ void EqDisplay::paint(juce::Graphics& g)
     if (hoverBand >= 0 && hoverBand < maxBands && markers[hoverBand].present)
     {
         const BandTarget target = processor.getState().bandTarget(hoverBand);
-        const juce::String text = hertzText(target.frequencyHz) + "   " + signedDb(target.gainDb) + " dB   Q " + juce::String(target.q, 2);
-        auto box = juce::Rectangle<float>(markers[hoverBand].x + 14.0f, markers[hoverBand].y - 28.0f, 210.0f, 22.0f);
+        juce::String text = hertzText(target.frequencyHz) + "   " + signedDb(target.gainDb) + " dB   Q " + juce::String(target.q, 2);
+
+        if (target.placement != StereoPlacement::stereo)
+            text << "   " << stereoPlacementNames[static_cast<int>(target.placement)];
+
+        auto box = juce::Rectangle<float>(markers[hoverBand].x + 14.0f, markers[hoverBand].y - 28.0f, target.placement == StereoPlacement::stereo ? 210.0f : 260.0f, 22.0f);
 
         if (box.getRight() > map.right)
             box.setX(markers[hoverBand].x - 14.0f - box.getWidth());
@@ -519,6 +535,35 @@ void EqDisplay::paintNode(juce::Graphics& g, int index, bool selected) const
     {
         g.setColour(palette::ivory);
         g.fillEllipse(x - 2.0f, y - 2.0f, 4.0f, 4.0f);
+    }
+
+    if (target.placement != StereoPlacement::stereo)
+    {
+        const int placementIndex = static_cast<int>(target.placement);
+        const juce::String mark = placementIndex >= 0 && placementIndex < stereoPlacementCount
+                                      ? juce::String::charToString(stereoPlacementNames[placementIndex][0])
+                                      : juce::String();
+        auto tab = juce::Rectangle<float>(x - 7.0f, y + 9.0f, 14.0f, 12.0f);
+        g.setColour(palette::canvas.withAlpha(0.92f));
+        g.fillRoundedRectangle(tab, 3.0f);
+        g.setColour(colour);
+        g.setFont(juce::Font(9.0f, juce::Font::bold));
+        g.drawText(mark, tab, juce::Justification::centred, false);
+
+        g.setColour(colour);
+        const float tick = 7.0f;
+
+        if (target.placement == StereoPlacement::left)
+            g.fillRoundedRectangle(x - tick - 2.0f, y - 4.0f, 2.2f, 8.0f, 1.0f);
+        else if (target.placement == StereoPlacement::right)
+            g.fillRoundedRectangle(x + tick, y - 4.0f, 2.2f, 8.0f, 1.0f);
+        else if (target.placement == StereoPlacement::mid)
+            g.fillRoundedRectangle(x - 4.0f, y - 1.1f, 8.0f, 2.2f, 1.0f);
+        else if (target.placement == StereoPlacement::side)
+        {
+            g.fillRoundedRectangle(x - tick, y - 1.1f, 3.0f, 2.2f, 1.0f);
+            g.fillRoundedRectangle(x + tick - 3.0f, y - 1.1f, 3.0f, 2.2f, 1.0f);
+        }
     }
 }
 
@@ -839,9 +884,18 @@ void EqDisplay::showBandMenu(int index, juce::Point<int> screenPosition)
                        true,
                        slopeIndex == target.slopeIndex);
 
+    juce::PopupMenu placements;
+
+    for (int placementIndex = 0; placementIndex < stereoPlacementCount; ++placementIndex)
+        placements.addItem(300 + placementIndex,
+                           stereoPlacementNames[placementIndex],
+                           true,
+                           placementIndex == static_cast<int>(target.placement));
+
     juce::PopupMenu menu;
     menu.addSubMenu("Type", types);
     menu.addSubMenu("Slope", slopes);
+    menu.addSubMenu("Placement", placements);
     menu.addSeparator();
     menu.addItem(200, "Bypass", true, ! target.enabled);
     menu.addItem(201, "Solo", true, target.solo);
@@ -911,6 +965,8 @@ void EqDisplay::applyMenuResult(int index, int result)
                 *slope = result - 100;
         });
     }
+    else if (result >= 300 && result < 300 + stereoPlacementCount)
+        setGroupPlacement(result - 300);
     else if (result == 200)
     {
         each([&] (int member)
@@ -1118,6 +1174,30 @@ void EqDisplay::hideValueEditor()
     freqEntry.setVisible(false);
     gainEntry.setVisible(false);
     qEntry.setVisible(false);
+}
+
+void EqDisplay::setGroupPlacement(int placementIndex)
+{
+    if (placementIndex < 0 || placementIndex >= stereoPlacementCount)
+        return;
+
+    const auto placement = static_cast<StereoPlacement>(placementIndex);
+    bool wrote = false;
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        if (! isGrouped(index))
+            continue;
+
+        setBandPlacement(processor.getState(), index, placement);
+        wrote = true;
+    }
+
+    if (! wrote && selectedBand >= 0)
+        setBandPlacement(processor.getState(), selectedBand, placement);
+
+    curvesValid = false;
+    repaint();
 }
 
 void EqDisplay::copySelection()

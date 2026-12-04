@@ -26,7 +26,8 @@ inline juce::String bandsToClipboard(const PluginState& state, const int* indice
              << juce::String(band.gainDb, 4) << " "
              << juce::String(band.q, 4) << " "
              << juce::String(slopeDbForIndex(band.slopeIndex)) << " "
-             << (band.enabled ? "1" : "0") << "\n";
+             << (band.enabled ? "1" : "0") << " "
+             << stereoPlacementNames[static_cast<int>(band.placement)] << "\n";
     }
 
     return text;
@@ -68,6 +69,10 @@ inline int pasteBandsFromClipboard(PluginState& state, const juce::String& text)
         draft.q = parts[3].getFloatValue();
         draft.slopeDb = parts[4].getIntValue();
         draft.enabled = parts[5].getIntValue() != 0;
+
+        if (parts.size() >= 7)
+            draft.placement = static_cast<StereoPlacement>(stereoPlacementIndex(parts[6]));
+
         applyDraft(state, slot, draft);
         ++pasted;
     }

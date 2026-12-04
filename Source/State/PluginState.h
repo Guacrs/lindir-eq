@@ -45,6 +45,7 @@ private:
         std::atomic<float>* q = nullptr;
         std::atomic<float>* slope = nullptr;
         std::atomic<float>* solo = nullptr;
+        std::atomic<float>* placement = nullptr;
     };
 
     std::atomic<float>* outputGainDb = nullptr;

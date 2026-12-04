@@ -14,8 +14,8 @@ namespace lindir
 
 // Stable APVTS ids. Bump the ParameterID version hint when a parameter's
 // meaning changes. Per-band ids are bNN.<field> with NN in 01..24.
-// Later stages can add bNN.stereo, bNN.dynamics, and bNN.phase without
-// renumbering the fields that already exist.
+// bNN.stereo is the per-band placement. Later stages can add bNN.dynamics
+// and bNN.phase without renumbering the fields that already exist.
 namespace ParameterIDs
 {
 inline constexpr const char* outputGain = "outputGain";
@@ -27,6 +27,7 @@ inline constexpr const char* gain = "gain";
 inline constexpr const char* q = "q";
 inline constexpr const char* slope = "slope";
 inline constexpr const char* solo = "solo";
+inline constexpr const char* stereo = "stereo";
 inline constexpr const char* analyzer = "analyzer";
 inline constexpr const char* phaseInvert = "phaseInvert";
 inline constexpr const char* gainScale = "gainScale";
@@ -41,7 +42,30 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 4;
+inline constexpr int stateSchemaVersion = 5;
+
+inline constexpr const char* stereoPlacementNames[] = { "Stereo", "Left", "Right", "Mid", "Side" };
+
+inline juce::StringArray stereoPlacementNameList()
+{
+    juce::StringArray names;
+
+    for (int index = 0; index < stereoPlacementCount; ++index)
+        names.add(stereoPlacementNames[index]);
+
+    return names;
+}
+
+inline int stereoPlacementIndex(const juce::String& name)
+{
+    const auto trimmed = name.trim().toLowerCase();
+
+    for (int index = 0; index < stereoPlacementCount; ++index)
+        if (trimmed == juce::String(stereoPlacementNames[index]).toLowerCase())
+            return index;
+
+    return 0;
+}
 
 inline constexpr float gainScaleMin = 0.0f;
 inline constexpr float gainScaleMax = 200.0f;

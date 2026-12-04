@@ -132,6 +132,12 @@ void EqBank::setTarget(int index, const BandTarget& target) noexcept
     band.target.slopeIndex = target.slopeIndex;
     band.target.enabled = target.enabled;
     band.target.solo = target.solo;
+
+    if (band.target.placement != target.placement)
+    {
+        band.target.placement = target.placement;
+        band.clearState();
+    }
     band.frequency.assign(std::max(minimumFrequencyHz, std::min(maximumFrequencyHz, target.frequencyHz)));
     band.gain.assign(scaledGainDb(target.gainDb, gainScale));
     band.q.assign(clampQ(target.q));
@@ -225,6 +231,66 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
             anyActive = true;
         }
 
+        auto blend = [] (float dry, float wet, float mix) noexcept
+        {
+            return dry + (wet - dry) * mix;
+        };
+
+        auto filtered = [&] (Band& band, float input, int channel) noexcept
+        {
+            return blend(input, band.processSample(input, channel), band.mix.value);
+        };
+
+        auto auditioned = [&] (float input, int channel) noexcept
+        {
+            return tickSvf(audition1[channel],
+                           audition2[channel],
+                           input,
+                           audition.g,
+                           audition.k,
+                           audition.m0,
+                           audition.m1,
+                           audition.m2);
+        };
+
+        // One channel has no left/right split and no side component, so every
+        // placement processes that channel the way a stereo band would.
+        auto effectivePlacement = [&] (StereoPlacement placement) noexcept
+        {
+            return channels < 2 ? StereoPlacement::stereo : placement;
+        };
+
+        auto applyStereo = [&] (Band* band, float& left, float& right, bool useAudition) noexcept
+        {
+            const auto place = effectivePlacement(band != nullptr ? band->target.placement : StereoPlacement::stereo);
+
+            if (place == StereoPlacement::stereo || place == StereoPlacement::left || place == StereoPlacement::right)
+            {
+                if (place != StereoPlacement::right)
+                    left = useAudition ? auditioned(left, 0) : filtered(*band, left, 0);
+
+                if (channels > 1 && place != StereoPlacement::left)
+                    right = useAudition ? auditioned(right, 1) : filtered(*band, right, 1);
+
+                return;
+            }
+
+            const float mid = 0.5f * (left + right);
+            const float side = 0.5f * (left - right);
+
+            if (place == StereoPlacement::mid)
+            {
+                const float processed = useAudition ? auditioned(mid, 0) : filtered(*band, mid, 0);
+                left = processed + side;
+                right = processed - side;
+                return;
+            }
+
+            const float processed = useAudition ? auditioned(side, 0) : filtered(*band, side, 0);
+            left = mid + processed;
+            right = mid - processed;
+        };
+
         if (activeSolo >= 0)
         {
             auto& soloBand = bands[activeSolo];
@@ -244,17 +310,13 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
                 auditionDirty = false;
             }
 
-            for (int channel = 0; channel < channels; ++channel)
-            {
-                channelData[channel][sample] = tickSvf(audition1[channel],
-                                                       audition2[channel],
-                                                       channelData[channel][sample],
-                                                       audition.g,
-                                                       audition.k,
-                                                       audition.m0,
-                                                       audition.m1,
-                                                       audition.m2);
-            }
+            float left = channelData[0][sample];
+            float right = channels > 1 ? channelData[1][sample] : 0.0f;
+            applyStereo(&soloBand, left, right, true);
+            channelData[0][sample] = left;
+
+            if (channels > 1)
+                channelData[1][sample] = right;
 
             continue;
         }
@@ -262,25 +324,24 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
         if (! anyActive)
             continue;
 
-        for (int channel = 0; channel < channels; ++channel)
+        float left = channelData[0][sample];
+        float right = channels > 1 ? channelData[1][sample] : 0.0f;
+
+        for (auto& band : bands)
         {
-            float sampleValue = channelData[channel][sample];
+            const bool restingBypass = (! band.target.enabled) && (! band.mix.moving)
+                                       && band.mix.value < 1.0e-6f;
 
-            for (auto& band : bands)
-            {
-                const bool restingBypass = (! band.target.enabled) && (! band.mix.moving)
-                                           && band.mix.value < 1.0e-6f;
+            if (restingBypass)
+                continue;
 
-                if (restingBypass)
-                    continue;
-
-                const float wet = band.processSample(sampleValue, channel);
-                const float mix = band.mix.value;
-                sampleValue += (wet - sampleValue) * mix;
-            }
-
-            channelData[channel][sample] = sampleValue;
+            applyStereo(&band, left, right, false);
         }
+
+        channelData[0][sample] = left;
+
+        if (channels > 1)
+            channelData[1][sample] = right;
     }
 }
 

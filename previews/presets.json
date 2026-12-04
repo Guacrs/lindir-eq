@@ -101,6 +101,30 @@
         { "frequencyHz": 30, "minDb": -22, "maxDb": -10 },
         { "frequencyHz": 2500, "minDb": 1.2, "maxDb": 4.0 }
       ]
+    },
+    {
+      "name": "mid-bell-plus-6-1k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Bell", "frequencyHz": 1000, "gainDb": 6, "q": 1, "slopeDb": 12, "placement": "Mid" }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 1000, "minDb": 5.4, "maxDb": 6.6 },
+        { "frequencyHz": 200, "minDb": -0.3, "maxDb": 0.9 }
+      ]
+    },
+    {
+      "name": "side-bell-plus-6-1k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Bell", "frequencyHz": 1000, "gainDb": 6, "q": 1, "slopeDb": 12, "placement": "Side" }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 1000, "minDb": -0.4, "maxDb": 0.4 },
+        { "frequencyHz": 4000, "minDb": -0.4, "maxDb": 0.4 }
+      ]
     }
   ]
 }

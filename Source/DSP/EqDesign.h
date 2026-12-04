@@ -58,6 +58,18 @@ inline constexpr float maximumGainDb = 30.0f;
 inline constexpr float minimumQ = 0.025f;
 inline constexpr float maximumQ = 40.0f;
 
+enum class StereoPlacement
+{
+    stereo = 0,
+    left,
+    right,
+    mid,
+    side,
+    count
+};
+
+inline constexpr int stereoPlacementCount = static_cast<int>(StereoPlacement::count);
+
 struct BandTarget
 {
     bool enabled = false;
@@ -67,6 +79,7 @@ struct BandTarget
     float q = 1.0f;
     int slopeIndex = 1;
     bool solo = false;
+    StereoPlacement placement = StereoPlacement::stereo;
 };
 
 // Band-pass audition is wide enough to hear the band's region and narrow

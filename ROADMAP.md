@@ -8,11 +8,11 @@ Shipped:
 - v0.1.1 hosted audio previews
 - v0.2.0 twenty-four band minimum-phase EQ
 - v0.3.0 graphic editor, spectrum, and curve
+- v0.3.1 brickwall slope, flat tilt, all-pass, phase invert, gain scale, and the editor tools
+- v0.4.0 per-band stereo placement: stereo, left, right, mid, and side
 
 Planned:
 
-- v0.3.1 brickwall slope for the low and high cuts, flat tilt and all-pass shapes, phase invert, a gain scale that scales every band gain, display ranges of 3, 6, 12, and 30 dB, spectrum grab, a piano-roll strip with optional note snapping, multi-band selection and group editing, double-click text entry, copy and paste of bands, full-screen, and custom scaling
-- v0.4.0 per-band stereo placement: stereo, left, right, mid, and side
 - v0.5.0 dynamic EQ on bell and shelf shapes: threshold, range, attack, release, optional auto threshold, an external sidechain on the Audio Unit sidechain bus, sidechain band filtering, and an external spectrum
 - v0.6.0 phase modes: zero latency minimum phase, natural phase, and linear phase with a quality choice. Latency is reported to the host and updated when it changes
 - v0.7.0 auto gain, a large output meter with a peak readout, undo and redo, A/B compare, MIDI learn including control of the active band, help hints, smoothed parameter interpolation, and preset save and load

@@ -21,6 +21,7 @@ public:
     void refreshFromParameters();
 
     std::function<void()> onDeleted;
+    std::function<void(int)> onPlacementChanged;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -32,6 +33,7 @@ private:
     LindirEQAudioProcessor& processor;
     int band = -1;
     int groupExtra = 0;
+    bool ignorePlacementChange = false;
 
     juce::Label title;
     juce::Label frequencyLabel;
@@ -39,6 +41,7 @@ private:
     juce::Label qLabel;
     juce::ComboBox typeBox;
     juce::ComboBox slopeBox;
+    juce::ComboBox placementBox;
     juce::Slider frequencySlider;
     juce::Slider gainSlider;
     juce::Slider qSlider;
@@ -48,6 +51,7 @@ private:
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> slopeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> placementAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> frequencyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> qAttachment;

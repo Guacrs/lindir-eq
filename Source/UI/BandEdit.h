@@ -17,6 +17,7 @@ struct BandDraft
     float q = 1.0f;
     int slopeDb = 12;
     bool enabled = true;
+    StereoPlacement placement = StereoPlacement::stereo;
 };
 
 inline BandDraft draftAt(float hz, float db) noexcept
@@ -80,6 +81,15 @@ inline void applyDraft(PluginState& state, int index, const BandDraft& draft)
 
     if (auto* enabled = detail::boolParameter(state, ParameterIDs::bandId(index, ParameterIDs::enabled)))
         *enabled = draft.enabled;
+
+    if (auto* placement = detail::choiceParameter(state, ParameterIDs::bandId(index, ParameterIDs::stereo)))
+        *placement = static_cast<int>(draft.placement);
+}
+
+inline void setBandPlacement(PluginState& state, int index, StereoPlacement placement)
+{
+    if (auto* parameter = detail::choiceParameter(state, ParameterIDs::bandId(index, ParameterIDs::stereo)))
+        *parameter = static_cast<int>(placement);
 }
 
 inline void resetBandGainAndQ(PluginState& state, int index)

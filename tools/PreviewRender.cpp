@@ -85,6 +85,7 @@ struct PreviewBand
     float gainDb = 0.0f;
     float q = 1.0f;
     int slopeDb = 12;
+    juce::String placement { "Stereo" };
 };
 
 struct ResponseCheck
@@ -157,6 +158,11 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
                 band.gainDb = static_cast<float>(static_cast<double>(bandVar.getProperty("gainDb", 0.0)));
                 band.q = static_cast<float>(static_cast<double>(bandVar.getProperty("q", 1.0)));
                 band.slopeDb = static_cast<int>(bandVar.getProperty("slopeDb", bandVar.getProperty("slope", 12)));
+                band.placement = bandVar.getProperty("placement", "Stereo").toString();
+
+                if (lindir::stereoPlacementIndex(band.placement) == 0
+                    && ! band.placement.trim().equalsIgnoreCase("Stereo"))
+                    return fail(preset.name + " has an unknown placement \"" + band.placement + "\"");
 
                 if (band.index < 1 || band.index > lindir::maxBands)
                     return fail(preset.name + " uses a band index outside 1.." + juce::String(lindir::maxBands));
@@ -580,9 +586,10 @@ int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool l
     auto* gain = findParameter(instance, label + "Gain");
     auto* q = findParameter(instance, label + "Q");
     auto* slope = findParameter(instance, label + "Slope");
+    auto* placement = findParameter(instance, label + "Placement");
 
     if (enabled == nullptr || type == nullptr || frequency == nullptr
-        || gain == nullptr || q == nullptr || slope == nullptr)
+        || gain == nullptr || q == nullptr || slope == nullptr || placement == nullptr)
         return fail("Hosted Audio Unit is missing parameters for band " + juce::String(band.index));
 
     enabled->setValueNotifyingHost(band.enabled ? 1.0f : 0.0f);
@@ -630,6 +637,13 @@ int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool l
 
     if (const int status = confirmPlain(*q, label + "Q", band.q, qTolerance, logValues))
         return status;
+
+    const int placementIndex = lindir::stereoPlacementIndex(band.placement);
+    placement->setValueNotifyingHost(lindir::normalisedIndex(placementIndex, lindir::stereoPlacementCount));
+    const juce::String placementText = placement->getCurrentValueAsText();
+
+    if (! placementText.equalsIgnoreCase(lindir::stereoPlacementNames[placementIndex]))
+        return fail(label + "Placement reads \"" + placementText + "\"");
 
     return 0;
 }

@@ -24,6 +24,7 @@ public:
     void copySelection();
     void pasteClipboard();
     void deleteSelection();
+    void setGroupPlacement(int placementIndex);
 
     std::function<void(int)> onSelectionChanged;
 

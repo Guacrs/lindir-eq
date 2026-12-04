@@ -128,8 +128,8 @@ jobs:
           mkdir -p dist/audio-previews
           "${PREVIEW}" "${COMPONENT}" previews/presets.json dist/audio-previews
           png_count=$(find dist/audio-previews -name '*.png' | wc -l | tr -d ' ')
-          if [[ "${png_count}" -ne 10 ]]; then
-            echo "Expected 10 frequency-response PNGs, found ${png_count}"
+          if [[ "${png_count}" -ne 12 ]]; then
+            echo "Expected 12 frequency-response PNGs, found ${png_count}"
             find dist/audio-previews -print
             exit 1
           fi
@@ -153,8 +153,8 @@ jobs:
           "${SHOT}" dist/LindirEQ-editor.png
           cp dist/LindirEQ-editor.png dist/audio-previews/editor.png
           png_count=$(find dist/audio-previews -name '*.png' | wc -l | tr -d ' ')
-          if [[ "${png_count}" -ne 11 ]]; then
-            echo "Expected 10 response PNGs plus editor.png, found ${png_count}"
+          if [[ "${png_count}" -ne 13 ]]; then
+            echo "Expected 12 response PNGs plus editor.png, found ${png_count}"
             find dist/audio-previews -print
             exit 1
           fi
@@ -227,10 +227,10 @@ jobs:
 
             `LindirEQ-AU.zip` is the plug-in. Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
 
-            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit, a frequency-response PNG for each preset, and `editor.png`, a headless render of the graphic editor with a five-band demo curve. Presets cover output gain, bypass, a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a 3 kHz notch, a tilt, and a five-band mix.
+            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit, a frequency-response PNG for each preset, and `editor.png`, a headless render of the graphic editor with a five-band demo curve. Presets cover output gain, bypass, a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a 3 kHz notch, a tilt, a five-band mix, a mid-only bell, and a side-only bell.
 
             `LindirEQ-editor.png` is that same editor screenshot on its own.
 
-            This build adds a brickwall cut, flat tilt, all-pass, phase invert, gain scale, display ranges, spectrum grab, a piano strip with note snap, group editing, typed values, band copy and paste, and window scaling.
+            This build adds per-band stereo placement: stereo, left, right, mid, and side. Mid and side are encoded around the band. A mono layout treats every placement as the whole signal.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

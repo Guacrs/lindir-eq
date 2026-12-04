@@ -175,6 +175,9 @@ inline bool bandIsPlaced(const BandTarget& band) noexcept
     if (band.slopeIndex != slopeIndexForDb(12))
         return true;
 
+    if (band.placement != StereoPlacement::stereo)
+        return true;
+
     return false;
 }
 

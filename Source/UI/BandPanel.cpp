@@ -58,6 +58,14 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     addAndMakeVisible(qSlider);
     addAndMakeVisible(typeBox);
     addAndMakeVisible(slopeBox);
+    addAndMakeVisible(placementBox);
+    placementBox.onChange = [this]
+    {
+        if (ignorePlacementChange || band < 0 || onPlacementChanged == nullptr)
+            return;
+
+        onPlacementChanged(placementBox.getSelectedItemIndex());
+    };
 
     bypassButton.setClickingTogglesState(true);
     bypassButton.setButtonText("Bypass");
@@ -88,25 +96,31 @@ void BandPanel::clearAttachments()
 {
     typeAttachment.reset();
     slopeAttachment.reset();
+    placementAttachment.reset();
     frequencyAttachment.reset();
     gainAttachment.reset();
     qAttachment.reset();
     soloAttachment.reset();
     typeBox.clear();
     slopeBox.clear();
+    placementBox.clear();
 }
 
 void BandPanel::bind(int index)
 {
     clearAttachments();
+    ignorePlacementChange = true;
     typeBox.addItemList(eqTypeNameList(), 1);
     slopeBox.addItemList(slopeNameList(), 1);
+    placementBox.addItemList(stereoPlacementNameList(), 1);
 
     auto& apvts = processor.getState().apvts;
     typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::type), typeBox);
     slopeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::slope), slopeBox);
+    placementAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::stereo), placementBox);
     frequencyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::frequency), frequencySlider);
     gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
@@ -153,6 +167,7 @@ void BandPanel::bind(int index)
     frequencySlider.updateText();
     gainSlider.updateText();
     qSlider.updateText();
+    ignorePlacementChange = false;
 }
 
 void BandPanel::setBand(int index)
@@ -228,10 +243,12 @@ void BandPanel::resized()
     title.setBounds(area.removeFromTop(24));
     area.removeFromTop(6);
 
-    auto selectors = area.removeFromTop(28);
+    auto selectors = area.removeFromTop(26);
     typeBox.setBounds(selectors.removeFromLeft(selectors.getWidth() * 55 / 100).reduced(0, 1));
     selectors.removeFromLeft(6);
     slopeBox.setBounds(selectors.reduced(0, 1));
+    area.removeFromTop(4);
+    placementBox.setBounds(area.removeFromTop(26).reduced(0, 1));
     area.removeFromTop(4);
 
     auto captions = area.removeFromTop(16);

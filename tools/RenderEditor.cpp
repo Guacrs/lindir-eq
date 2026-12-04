@@ -46,6 +46,9 @@ int main(int argc, char* argv[])
     lindir::applyDraft(state, 2, band(lindir::EqType::bell, 400.0f, -2.5f, 1.2f, 12));
     lindir::applyDraft(state, 3, band(lindir::EqType::bell, 2200.0f, 3.5f, 1.4f, 12));
     lindir::applyDraft(state, 4, band(lindir::EqType::highShelf, 8000.0f, 2.5f, lindir::butterworthQ, 12));
+    lindir::setBandPlacement(state, 2, lindir::StereoPlacement::left);
+    lindir::setBandPlacement(state, 3, lindir::StereoPlacement::mid);
+    lindir::setBandPlacement(state, 4, lindir::StereoPlacement::side);
 
     const std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
 
