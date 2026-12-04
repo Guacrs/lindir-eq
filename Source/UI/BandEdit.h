@@ -59,6 +59,28 @@ inline juce::AudioParameterBool* boolParameter(PluginState& state, const juce::S
 }
 } // namespace detail
 
+inline void setBandDynamics(PluginState& state, int index, bool enabled, float thresholdDb,
+                            float rangeDb, float attackMs, float releaseMs)
+{
+    if (index < 0 || index >= maxBands)
+        return;
+
+    if (auto* parameter = detail::boolParameter(state, ParameterIDs::bandId(index, ParameterIDs::dynamics)))
+        *parameter = enabled;
+
+    if (auto* parameter = detail::floatParameter(state, ParameterIDs::bandId(index, ParameterIDs::threshold)))
+        *parameter = thresholdDb;
+
+    if (auto* parameter = detail::floatParameter(state, ParameterIDs::bandId(index, ParameterIDs::range)))
+        *parameter = rangeDb;
+
+    if (auto* parameter = detail::floatParameter(state, ParameterIDs::bandId(index, ParameterIDs::attack)))
+        *parameter = attackMs;
+
+    if (auto* parameter = detail::floatParameter(state, ParameterIDs::bandId(index, ParameterIDs::release)))
+        *parameter = releaseMs;
+}
+
 inline void applyDraft(PluginState& state, int index, const BandDraft& draft)
 {
     if (index < 0 || index >= maxBands)
@@ -84,6 +106,14 @@ inline void applyDraft(PluginState& state, int index, const BandDraft& draft)
 
     if (auto* placement = detail::choiceParameter(state, ParameterIDs::bandId(index, ParameterIDs::stereo)))
         *placement = static_cast<int>(draft.placement);
+
+    setBandDynamics(state,
+                    index,
+                    false,
+                    dynamicThresholdDefaultDb,
+                    dynamicRangeDefaultDb,
+                    dynamicAttackDefaultMs,
+                    dynamicReleaseDefaultMs);
 }
 
 inline void setBandPlacement(PluginState& state, int index, StereoPlacement placement)

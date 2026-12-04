@@ -178,6 +178,9 @@ inline bool bandIsPlaced(const BandTarget& band) noexcept
     if (band.placement != StereoPlacement::stereo)
         return true;
 
+    if (band.dynamic.enabled)
+        return true;
+
     return false;
 }
 

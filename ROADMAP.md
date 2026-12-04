@@ -10,10 +10,11 @@ Shipped:
 - v0.3.0 graphic editor, spectrum, and curve
 - v0.3.1 brickwall slope, flat tilt, all-pass, phase invert, gain scale, and the editor tools
 - v0.4.0 per-band stereo placement: stereo, left, right, mid, and side
+- v0.5.0-a1 per-band dynamic gain on bells and shelves: threshold, signed range, attack, and release, triggered from the band input
 
 Planned:
 
-- v0.5.0 dynamic EQ on bell and shelf shapes: threshold, range, attack, release, optional auto threshold, an external sidechain on the Audio Unit sidechain bus, sidechain band filtering, and an external spectrum
+- v0.5.0 dynamic EQ continued: optional auto threshold, an external sidechain on the Audio Unit sidechain bus, sidechain band filtering, an external spectrum, and the live dynamic display
 - v0.6.0 phase modes: zero latency minimum phase, natural phase, and linear phase with a quality choice. Latency is reported to the host and updated when it changes
 - v0.7.0 auto gain, a large output meter with a peak readout, undo and redo, A/B compare, MIDI learn including control of the active band, help hints, smoothed parameter interpolation, and preset save and load
 - v0.8.0 spectral dynamics, EQ match against the external sidechain or a saved reference spectrum, and collision detection with the sidechain

@@ -476,8 +476,8 @@ void PluginEditor::layoutContent(int width, int height)
 
     const auto plot = display.getPlotBounds().translated(static_cast<float>(display.getX()),
                                                          static_cast<float>(display.getY()));
-    const int panelWidth = juce::jlimit(260, 320, getWidth() / 4);
-    const int panelHeight = 274;
+    const int panelWidth = juce::jlimit(300, 360, getWidth() / 4);
+    const int panelHeight = 372;
     auto panelBounds = plot.toNearestInt().removeFromTop(panelHeight + 16).removeFromRight(panelWidth + 16).reduced(10);
     panel.setBounds(panelBounds);
 }
