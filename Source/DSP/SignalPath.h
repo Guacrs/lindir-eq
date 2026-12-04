@@ -12,7 +12,8 @@ namespace lindir
 {
 
 // Realtime render path. Bands run in series, then the output trim.
-// Phase modes, dynamic EQ, and auto gain belong ahead of OutputGain.
+// Per-band dynamic gain is applied inside the bank. Phase modes and auto
+// gain belong ahead of OutputGain.
 class SignalPath
 {
 public:

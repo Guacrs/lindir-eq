@@ -10,10 +10,10 @@ namespace lindir
 {
 namespace
 {
-void styleKnob(juce::Slider& slider, const juce::String& suffix, int decimals)
+void styleKnob(juce::Slider& slider, const juce::String& suffix, int decimals, int textWidth = 84)
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 84, 18);
+    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, textWidth, 16);
     slider.setNumDecimalPlacesToDisplay(decimals);
     slider.setTextValueSuffix(suffix);
     slider.setColour(juce::Slider::rotarySliderFillColourId, palette::copper);
@@ -46,16 +46,37 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     styleCaption(frequencyLabel, "Freq");
     styleCaption(gainLabel, "Gain");
     styleCaption(qLabel, "Q");
+    styleCaption(thresholdLabel, "Thresh");
+    styleCaption(rangeLabel, "Range");
+    styleCaption(attackLabel, "Attack");
+    styleCaption(releaseLabel, "Release");
     addAndMakeVisible(frequencyLabel);
     addAndMakeVisible(gainLabel);
     addAndMakeVisible(qLabel);
+    addAndMakeVisible(thresholdLabel);
+    addAndMakeVisible(rangeLabel);
+    addAndMakeVisible(attackLabel);
+    addAndMakeVisible(releaseLabel);
 
     styleKnob(frequencySlider, " Hz", 0);
     styleKnob(gainSlider, " dB", 1);
     styleKnob(qSlider, "", 2);
+    styleKnob(thresholdSlider, " dB", 1, 68);
+    styleKnob(rangeSlider, " dB", 1, 68);
+    styleKnob(attackSlider, " ms", 1, 64);
+    styleKnob(releaseSlider, " ms", 0, 64);
     addAndMakeVisible(frequencySlider);
     addAndMakeVisible(gainSlider);
     addAndMakeVisible(qSlider);
+    addAndMakeVisible(thresholdSlider);
+    addAndMakeVisible(rangeSlider);
+    addAndMakeVisible(attackSlider);
+    addAndMakeVisible(releaseSlider);
+
+    dynamicButton.setClickingTogglesState(true);
+    dynamicButton.setButtonText("Dynamic");
+    dynamicButton.setColour(juce::TextButton::buttonOnColourId, palette::copper);
+    addAndMakeVisible(dynamicButton);
     addAndMakeVisible(typeBox);
     addAndMakeVisible(slopeBox);
     addAndMakeVisible(placementBox);
@@ -100,6 +121,11 @@ void BandPanel::clearAttachments()
     frequencyAttachment.reset();
     gainAttachment.reset();
     qAttachment.reset();
+    thresholdAttachment.reset();
+    rangeAttachment.reset();
+    attackAttachment.reset();
+    releaseAttachment.reset();
+    dynamicAttachment.reset();
     soloAttachment.reset();
     typeBox.clear();
     slopeBox.clear();
@@ -127,6 +153,16 @@ void BandPanel::bind(int index)
         apvts, ParameterIDs::bandId(index, ParameterIDs::gain), gainSlider);
     qAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::q), qSlider);
+    thresholdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::threshold), thresholdSlider);
+    rangeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::range), rangeSlider);
+    attackAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::attack), attackSlider);
+    releaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::release), releaseSlider);
+    dynamicAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::dynamics), dynamicButton);
     soloAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::solo), soloButton);
 
@@ -164,9 +200,24 @@ void BandPanel::bind(int index)
     };
     qSlider.setTextValueSuffix({});
 
+    rangeSlider.textFromValueFunction = [] (double value)
+    {
+        const juce::String digits(value, 1);
+        return (value >= 0.0 ? "+" : "") + digits + " dB";
+    };
+    rangeSlider.valueFromTextFunction = [] (const juce::String& text)
+    {
+        return text.trim().getDoubleValue();
+    };
+    rangeSlider.setTextValueSuffix({});
+
     frequencySlider.updateText();
     gainSlider.updateText();
     qSlider.updateText();
+    thresholdSlider.updateText();
+    rangeSlider.updateText();
+    attackSlider.updateText();
+    releaseSlider.updateText();
     ignorePlacementChange = false;
 }
 
@@ -209,8 +260,19 @@ void BandPanel::refreshFromParameters()
     if (band < 0)
         return;
 
-    const bool enabled = processor.getState().bandTarget(band).enabled;
-    bypassButton.setToggleState(! enabled, juce::dontSendNotification);
+    const BandTarget target = processor.getState().bandTarget(band);
+    bypassButton.setToggleState(! target.enabled, juce::dontSendNotification);
+    const bool shaped = dynamicShape(target.type);
+    const float alpha = shaped ? 1.0f : 0.45f;
+    dynamicButton.setAlpha(alpha);
+    thresholdSlider.setAlpha(alpha);
+    rangeSlider.setAlpha(alpha);
+    attackSlider.setAlpha(alpha);
+    releaseSlider.setAlpha(alpha);
+    thresholdLabel.setAlpha(alpha);
+    rangeLabel.setAlpha(alpha);
+    attackLabel.setAlpha(alpha);
+    releaseLabel.setAlpha(alpha);
     repaint();
 }
 
@@ -239,20 +301,20 @@ void BandPanel::paint(juce::Graphics& g)
 
 void BandPanel::resized()
 {
-    auto area = getLocalBounds().reduced(12, 10);
-    title.setBounds(area.removeFromTop(24));
-    area.removeFromTop(6);
+    auto area = getLocalBounds().reduced(12, 8);
+    title.setBounds(area.removeFromTop(22));
+    area.removeFromTop(4);
 
-    auto selectors = area.removeFromTop(26);
+    auto selectors = area.removeFromTop(24);
     typeBox.setBounds(selectors.removeFromLeft(selectors.getWidth() * 55 / 100).reduced(0, 1));
     selectors.removeFromLeft(6);
     slopeBox.setBounds(selectors.reduced(0, 1));
-    area.removeFromTop(4);
-    placementBox.setBounds(area.removeFromTop(26).reduced(0, 1));
-    area.removeFromTop(4);
+    area.removeFromTop(3);
+    placementBox.setBounds(area.removeFromTop(24).reduced(0, 1));
+    area.removeFromTop(3);
 
-    auto captions = area.removeFromTop(16);
-    auto knobs = area.removeFromTop(100);
+    auto captions = area.removeFromTop(14);
+    auto knobs = area.removeFromTop(88);
     const int column = knobs.getWidth() / 3;
     frequencyLabel.setBounds(captions.removeFromLeft(column));
     gainLabel.setBounds(captions.removeFromLeft(column));
@@ -261,8 +323,24 @@ void BandPanel::resized()
     gainSlider.setBounds(knobs.removeFromLeft(column));
     qSlider.setBounds(knobs);
 
-    area.removeFromTop(4);
-    auto buttons = area.removeFromTop(28);
+    area.removeFromTop(2);
+    dynamicButton.setBounds(area.removeFromTop(22).reduced(0, 1));
+    area.removeFromTop(1);
+
+    auto dynamicCaptions = area.removeFromTop(14);
+    auto dynamicKnobs = area.removeFromTop(74);
+    const int dynamicColumn = dynamicKnobs.getWidth() / 4;
+    thresholdLabel.setBounds(dynamicCaptions.removeFromLeft(dynamicColumn));
+    rangeLabel.setBounds(dynamicCaptions.removeFromLeft(dynamicColumn));
+    attackLabel.setBounds(dynamicCaptions.removeFromLeft(dynamicColumn));
+    releaseLabel.setBounds(dynamicCaptions);
+    thresholdSlider.setBounds(dynamicKnobs.removeFromLeft(dynamicColumn));
+    rangeSlider.setBounds(dynamicKnobs.removeFromLeft(dynamicColumn));
+    attackSlider.setBounds(dynamicKnobs.removeFromLeft(dynamicColumn));
+    releaseSlider.setBounds(dynamicKnobs);
+
+    area.removeFromTop(2);
+    auto buttons = area.removeFromTop(26);
     const int buttonWidth = buttons.getWidth() / 3;
     bypassButton.setBounds(buttons.removeFromLeft(buttonWidth).reduced(2, 0));
     soloButton.setBounds(buttons.removeFromLeft(buttonWidth).reduced(2, 0));

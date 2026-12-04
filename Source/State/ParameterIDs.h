@@ -14,8 +14,8 @@ namespace lindir
 
 // Stable APVTS ids. Bump the ParameterID version hint when a parameter's
 // meaning changes. Per-band ids are bNN.<field> with NN in 01..24.
-// bNN.stereo is the per-band placement. Later stages can add bNN.dynamics
-// and bNN.phase without renumbering the fields that already exist.
+// bNN.stereo is the placement. bNN.dynamics is the dynamic-gain enable.
+// bNN.phase is still unused so a later stage can add it without renumbering.
 namespace ParameterIDs
 {
 inline constexpr const char* outputGain = "outputGain";
@@ -28,6 +28,11 @@ inline constexpr const char* q = "q";
 inline constexpr const char* slope = "slope";
 inline constexpr const char* solo = "solo";
 inline constexpr const char* stereo = "stereo";
+inline constexpr const char* dynamics = "dynamics";
+inline constexpr const char* threshold = "threshold";
+inline constexpr const char* range = "range";
+inline constexpr const char* attack = "attack";
+inline constexpr const char* release = "release";
 inline constexpr const char* analyzer = "analyzer";
 inline constexpr const char* phaseInvert = "phaseInvert";
 inline constexpr const char* gainScale = "gainScale";
@@ -42,7 +47,7 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 5;
+inline constexpr int stateSchemaVersion = 6;
 
 inline constexpr const char* stereoPlacementNames[] = { "Stereo", "Left", "Right", "Mid", "Side" };
 
@@ -148,6 +153,26 @@ inline juce::StringArray slopeNameList()
         names.add(slopeNameForIndex(index));
 
     return names;
+}
+
+inline juce::NormalisableRange<float> logarithmicMsRange(float start, float end)
+{
+    return {
+        start,
+        end,
+        [] (float rangeStart, float rangeEnd, float normalised)
+        {
+            return rangeStart * std::pow(rangeEnd / rangeStart, normalised);
+        },
+        [] (float rangeStart, float rangeEnd, float value)
+        {
+            return std::log(value / rangeStart) / std::log(rangeEnd / rangeStart);
+        },
+        [] (float rangeStart, float rangeEnd, float value)
+        {
+            return juce::jlimit(rangeStart, rangeEnd, value);
+        }
+    };
 }
 
 inline float normalisedLinear(float value, float minimum, float maximum)

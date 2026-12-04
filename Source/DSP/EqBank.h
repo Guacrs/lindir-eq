@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "DynamicGain.h"
 #include "EqDesign.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -13,13 +14,18 @@ namespace lindir
 // Series bank of up to 24 bands. Continuous parameters are smoothed in the
 // audio thread and the SVF coefficients are rebuilt from those smoothed
 // values, so automation never interpolates through an unstable coefficient set.
+// DynamicGain adds a per-band offset in dB on bell and shelf shapes.
 class EqBank
 {
 public:
     void prepare(double sampleRate, int samplesPerBlock);
     void reset() noexcept;
     void setTarget(int index, const BandTarget& target) noexcept;
-    void setGainScale(float scale) noexcept { gainScale = scale; }
+    void setGainScale(float scale) noexcept
+    {
+        gainScale = scale;
+        dynamics.setGainScale(scale);
+    }
     void snapTargets() noexcept;
     void process(juce::AudioBuffer<float>& buffer) noexcept;
 
@@ -84,6 +90,7 @@ private:
         float svf1[maxChannels][maxSvfSections] {};
         float svf2[maxChannels][maxSvfSections] {};
         float pole[maxChannels][maxPoleSections] {};
+        float dynamicDb = 0.0f;
         bool transparent = true;
         bool designDirty = true;
         bool stateSilent = true;
@@ -94,6 +101,7 @@ private:
     };
 
     Band bands[maxBands];
+    DynamicGain dynamics;
     float gainScale = 1.0f;
     double sampleRate = 48000.0;
     bool prepared = false;

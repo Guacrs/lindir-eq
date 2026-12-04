@@ -86,6 +86,11 @@ struct PreviewBand
     float q = 1.0f;
     int slopeDb = 12;
     juce::String placement { "Stereo" };
+    bool dynamic = false;
+    float thresholdDb = lindir::dynamicThresholdDefaultDb;
+    float rangeDb = lindir::dynamicRangeDefaultDb;
+    float attackMs = lindir::dynamicAttackDefaultMs;
+    float releaseMs = lindir::dynamicReleaseDefaultMs;
 };
 
 struct ResponseCheck
@@ -159,6 +164,11 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
                 band.q = static_cast<float>(static_cast<double>(bandVar.getProperty("q", 1.0)));
                 band.slopeDb = static_cast<int>(bandVar.getProperty("slopeDb", bandVar.getProperty("slope", 12)));
                 band.placement = bandVar.getProperty("placement", "Stereo").toString();
+                band.dynamic = static_cast<bool>(bandVar.getProperty("dynamic", false));
+                band.thresholdDb = static_cast<float>(static_cast<double>(bandVar.getProperty("thresholdDb", lindir::dynamicThresholdDefaultDb)));
+                band.rangeDb = static_cast<float>(static_cast<double>(bandVar.getProperty("rangeDb", lindir::dynamicRangeDefaultDb)));
+                band.attackMs = static_cast<float>(static_cast<double>(bandVar.getProperty("attackMs", lindir::dynamicAttackDefaultMs)));
+                band.releaseMs = static_cast<float>(static_cast<double>(bandVar.getProperty("releaseMs", lindir::dynamicReleaseDefaultMs)));
 
                 if (lindir::stereoPlacementIndex(band.placement) == 0
                     && ! band.placement.trim().equalsIgnoreCase("Stereo"))
@@ -587,9 +597,16 @@ int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool l
     auto* q = findParameter(instance, label + "Q");
     auto* slope = findParameter(instance, label + "Slope");
     auto* placement = findParameter(instance, label + "Placement");
+    auto* dynamic = findParameter(instance, label + "Dynamics");
+    auto* threshold = findParameter(instance, label + "Threshold");
+    auto* range = findParameter(instance, label + "Range");
+    auto* attack = findParameter(instance, label + "Attack");
+    auto* release = findParameter(instance, label + "Release");
 
     if (enabled == nullptr || type == nullptr || frequency == nullptr
-        || gain == nullptr || q == nullptr || slope == nullptr || placement == nullptr)
+        || gain == nullptr || q == nullptr || slope == nullptr || placement == nullptr
+        || dynamic == nullptr || threshold == nullptr || range == nullptr
+        || attack == nullptr || release == nullptr)
         return fail("Hosted Audio Unit is missing parameters for band " + juce::String(band.index));
 
     enabled->setValueNotifyingHost(band.enabled ? 1.0f : 0.0f);
@@ -644,6 +661,39 @@ int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool l
 
     if (! placementText.equalsIgnoreCase(lindir::stereoPlacementNames[placementIndex]))
         return fail(label + "Placement reads \"" + placementText + "\"");
+
+    dynamic->setValueNotifyingHost(band.dynamic ? 1.0f : 0.0f);
+
+    if ((dynamic->getValue() >= 0.5f) != band.dynamic)
+        return fail(label + "Dynamics did not take the requested value");
+
+    threshold->setValueNotifyingHost(lindir::normalisedLinear(band.thresholdDb,
+                                                              lindir::dynamicThresholdMinDb,
+                                                              lindir::dynamicThresholdMaxDb));
+    range->setValueNotifyingHost(lindir::normalisedLinear(band.rangeDb,
+                                                          lindir::dynamicRangeMinDb,
+                                                          lindir::dynamicRangeMaxDb));
+    attack->setValueNotifyingHost(lindir::normalisedLog(band.attackMs,
+                                                        lindir::dynamicAttackMinMs,
+                                                        lindir::dynamicAttackMaxMs));
+    release->setValueNotifyingHost(lindir::normalisedLog(band.releaseMs,
+                                                         lindir::dynamicReleaseMinMs,
+                                                         lindir::dynamicReleaseMaxMs));
+
+    if (const int status = confirmPlain(*threshold, label + "Threshold", band.thresholdDb, 0.05f, logValues))
+        return status;
+
+    if (const int status = confirmPlain(*range, label + "Range", band.rangeDb, 0.05f, logValues))
+        return status;
+
+    const float attackTolerance = std::max(0.2f, std::abs(band.attackMs) * 0.02f);
+    const float releaseTolerance = std::max(0.5f, std::abs(band.releaseMs) * 0.02f);
+
+    if (const int status = confirmPlain(*attack, label + "Attack", band.attackMs, attackTolerance, logValues))
+        return status;
+
+    if (const int status = confirmPlain(*release, label + "Release", band.releaseMs, releaseTolerance, logValues))
+        return status;
 
     return 0;
 }

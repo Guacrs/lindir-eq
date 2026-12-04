@@ -1,5 +1,5 @@
 {
-  "_comment": "One object per preview. outputGainDb and bypass are always applied. bands is optional: each entry is { band (1-24), enabled, type, frequencyHz, gainDb, q, slopeDb }. type is Bell, Low Shelf, High Shelf, Low Cut, High Cut, Notch, Tilt, or Band Pass. slopeDb is 6, 12, 18, 24, 30, 36, 48, 72, or 96. responseChecks fail the render when a sine at frequencyHz falls outside minDb/maxDb. The bypass preview sets gain to +6 dB so a bypass that fails to engage fails the level check. Presets with bands are checked for a finite, non-silent, unclipped render plus the responseChecks, and each preset also writes a frequency-response PNG.",
+  "_comment": "One object per preview. outputGainDb and bypass are always applied. bands is optional: each entry is { band (1-24), enabled, type, frequencyHz, gainDb, q, slopeDb, placement, dynamic, thresholdDb, rangeDb, attackMs, releaseMs }. type is Bell, Low Shelf, High Shelf, Low Cut, High Cut, Notch, Tilt, or Band Pass. slopeDb is 6, 12, 18, 24, 30, 36, 48, 72, or 96. dynamic defaults off. responseChecks fail the render when a sine at frequencyHz falls outside minDb/maxDb. The bypass preview sets gain to +6 dB so a bypass that fails to engage fails the level check. Presets with bands are checked for a finite, non-silent, unclipped render plus the responseChecks, and each preset also writes a frequency-response PNG.",
   "sampleRate": 48000,
   "durationSeconds": 10,
   "blockSize": 480,
@@ -124,6 +124,30 @@
       "responseChecks": [
         { "frequencyHz": 1000, "minDb": -0.4, "maxDb": 0.4 },
         { "frequencyHz": 4000, "minDb": -0.4, "maxDb": 0.4 }
+      ]
+    },
+    {
+      "name": "dynamic-bell-plus-6-1k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        {
+          "band": 1,
+          "type": "Bell",
+          "frequencyHz": 1000,
+          "gainDb": 0,
+          "q": 1,
+          "slopeDb": 12,
+          "dynamic": true,
+          "thresholdDb": -30,
+          "rangeDb": 6,
+          "attackMs": 5,
+          "releaseMs": 80
+        }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 1000, "minDb": 5.2, "maxDb": 6.8 },
+        { "frequencyHz": 80, "minDb": -0.6, "maxDb": 0.8 }
       ]
     }
   ]

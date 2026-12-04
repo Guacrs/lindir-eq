@@ -70,6 +70,35 @@ enum class StereoPlacement
 
 inline constexpr int stereoPlacementCount = static_cast<int>(StereoPlacement::count);
 
+// Dynamic gain is added to the static band gain. Range is signed: positive
+// boosts once the detector is above threshold, negative cuts.
+inline constexpr float dynamicThresholdMinDb = -80.0f;
+inline constexpr float dynamicThresholdMaxDb = 0.0f;
+inline constexpr float dynamicThresholdDefaultDb = -24.0f;
+inline constexpr float dynamicRangeMinDb = -30.0f;
+inline constexpr float dynamicRangeMaxDb = 30.0f;
+inline constexpr float dynamicRangeDefaultDb = 0.0f;
+inline constexpr float dynamicAttackMinMs = 0.1f;
+inline constexpr float dynamicAttackMaxMs = 500.0f;
+inline constexpr float dynamicAttackDefaultMs = 10.0f;
+inline constexpr float dynamicReleaseMinMs = 5.0f;
+inline constexpr float dynamicReleaseMaxMs = 2000.0f;
+inline constexpr float dynamicReleaseDefaultMs = 100.0f;
+
+struct DynamicTarget
+{
+    bool enabled = false;
+    float thresholdDb = dynamicThresholdDefaultDb;
+    float rangeDb = dynamicRangeDefaultDb;
+    float attackMs = dynamicAttackDefaultMs;
+    float releaseMs = dynamicReleaseDefaultMs;
+};
+
+inline bool dynamicShape(EqType type) noexcept
+{
+    return type == EqType::bell || type == EqType::lowShelf || type == EqType::highShelf;
+}
+
 struct BandTarget
 {
     bool enabled = false;
@@ -80,6 +109,7 @@ struct BandTarget
     int slopeIndex = 1;
     bool solo = false;
     StereoPlacement placement = StereoPlacement::stereo;
+    DynamicTarget dynamic;
 };
 
 // Band-pass audition is wide enough to hear the band's region and narrow

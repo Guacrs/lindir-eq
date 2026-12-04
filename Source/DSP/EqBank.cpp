@@ -27,16 +27,22 @@ void EqBank::Band::clearState() noexcept
 
 void EqBank::Band::redesign(double sampleRate) noexcept
 {
+    float effectiveGain = gain.value + dynamicDb;
+
+    if (! std::isfinite(effectiveGain))
+        effectiveGain = std::isfinite(gain.value) ? gain.value : 0.0f;
+
+    effectiveGain = std::max(-120.0f, std::min(120.0f, effectiveGain));
     designed = designBand(target.type,
                           frequency.value,
-                          gain.value,
+                          effectiveGain,
                           q.value,
                           target.slopeIndex,
                           sampleRate);
-    const bool unityBell = target.type == EqType::bell && std::abs(gain.value) < 1.0e-6f;
+    const bool unityBell = target.type == EqType::bell && std::abs(effectiveGain) < 1.0e-6f;
     const bool unityShelf = (target.type == EqType::lowShelf || target.type == EqType::highShelf
                              || target.type == EqType::tilt || target.type == EqType::flatTilt)
-                            && std::abs(gain.value) < 1.0e-6f;
+                            && std::abs(effectiveGain) < 1.0e-6f;
     transparent = unityBell || unityShelf;
     designDirty = false;
     stateSilent = false;
@@ -91,6 +97,8 @@ void EqBank::prepare(double newSampleRate, int)
 {
     sampleRate = newSampleRate > 1000.0 ? newSampleRate : 48000.0;
     const float coefficient = static_cast<float>(1.0 - std::exp(-1.0 / (smoothSeconds * sampleRate)));
+    dynamics.setGainScale(gainScale);
+    dynamics.prepare(sampleRate);
 
     for (auto& band : bands)
     {
@@ -102,6 +110,7 @@ void EqBank::prepare(double newSampleRate, int)
         band.gain.snap();
         band.q.snap();
         band.mix.snap();
+        band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
     }
@@ -111,12 +120,15 @@ void EqBank::prepare(double newSampleRate, int)
 
 void EqBank::reset() noexcept
 {
+    dynamics.reset();
+
     for (auto& band : bands)
     {
         band.frequency.snap();
         band.gain.snap();
         band.q.snap();
         band.mix.snap();
+        band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
     }
@@ -142,18 +154,23 @@ void EqBank::setTarget(int index, const BandTarget& target) noexcept
     band.gain.assign(scaledGainDb(target.gainDb, gainScale));
     band.q.assign(clampQ(target.q));
     band.mix.assign(target.enabled ? 1.0f : 0.0f);
+    dynamics.setGainScale(gainScale);
+    dynamics.setBand(index, target.dynamic);
     band.designDirty = true;
     auditionDirty = true;
 }
 
 void EqBank::snapTargets() noexcept
 {
+    dynamics.reset();
+
     for (auto& band : bands)
     {
         band.frequency.snap();
         band.gain.snap();
         band.q.snap();
         band.mix.snap();
+        band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
     }
@@ -334,6 +351,22 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
 
             if (restingBypass)
                 continue;
+
+            const int bandIndex = static_cast<int>(&band - bands);
+            const float added = dynamics.tick(bandIndex,
+                                               left,
+                                               right,
+                                               channels,
+                                               band.target.type,
+                                               band.target.placement,
+                                               band.frequency.value,
+                                               band.q.value);
+
+            if (! std::isfinite(band.dynamicDb) || std::abs(added - band.dynamicDb) > 1.0e-6f)
+            {
+                band.dynamicDb = std::isfinite(added) ? added : 0.0f;
+                band.redesign(sampleRate);
+            }
 
             applyStereo(&band, left, right, false);
         }

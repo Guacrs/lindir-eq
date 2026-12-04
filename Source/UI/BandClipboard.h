@@ -8,7 +8,9 @@
 namespace lindir
 {
 
-// One line per band: type frequency gain q slope enabled. The first line is the header.
+// One line per band: type frequency gain q slope enabled placement, then
+// dynamics threshold range attack release. The first line is the header.
+// Lines written before dynamics omit the last five fields and paste as static.
 inline juce::String bandsToClipboard(const PluginState& state, const int* indices, int count)
 {
     juce::String text = "LINDIR-BANDS 1\n";
@@ -27,7 +29,12 @@ inline juce::String bandsToClipboard(const PluginState& state, const int* indice
              << juce::String(band.q, 4) << " "
              << juce::String(slopeDbForIndex(band.slopeIndex)) << " "
              << (band.enabled ? "1" : "0") << " "
-             << stereoPlacementNames[static_cast<int>(band.placement)] << "\n";
+             << stereoPlacementNames[static_cast<int>(band.placement)] << " "
+             << (band.dynamic.enabled ? "1" : "0") << " "
+             << juce::String(band.dynamic.thresholdDb, 4) << " "
+             << juce::String(band.dynamic.rangeDb, 4) << " "
+             << juce::String(band.dynamic.attackMs, 4) << " "
+             << juce::String(band.dynamic.releaseMs, 4) << "\n";
     }
 
     return text;
@@ -74,6 +81,18 @@ inline int pasteBandsFromClipboard(PluginState& state, const juce::String& text)
             draft.placement = static_cast<StereoPlacement>(stereoPlacementIndex(parts[6]));
 
         applyDraft(state, slot, draft);
+
+        if (parts.size() >= 12)
+        {
+            setBandDynamics(state,
+                            slot,
+                            parts[7].getIntValue() != 0,
+                            parts[8].getFloatValue(),
+                            parts[9].getFloatValue(),
+                            parts[10].getFloatValue(),
+                            parts[11].getFloatValue());
+        }
+
         ++pasted;
     }
 

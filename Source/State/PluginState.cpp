@@ -29,6 +29,11 @@ PluginState::PluginState(juce::AudioProcessor& processor)
         bands[index].slope = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::slope));
         bands[index].solo = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::solo));
         bands[index].placement = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::stereo));
+        bands[index].dynamicEnabled = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::dynamics));
+        bands[index].threshold = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::threshold));
+        bands[index].range = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::range));
+        bands[index].attack = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::attack));
+        bands[index].release = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::release));
     }
 }
 
@@ -190,6 +195,39 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             label + "Placement",
             stereoPlacementNameList(),
             static_cast<int>(StereoPlacement::stereo)));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::dynamics), 1 },
+            label + "Dynamics",
+            false));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::threshold), 1 },
+            label + "Threshold",
+            juce::NormalisableRange<float> { dynamicThresholdMinDb, dynamicThresholdMaxDb },
+            dynamicThresholdDefaultDb,
+            juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::range), 1 },
+            label + "Range",
+            juce::NormalisableRange<float> { dynamicRangeMinDb, dynamicRangeMaxDb },
+            dynamicRangeDefaultDb,
+            juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::attack), 1 },
+            label + "Attack",
+            logarithmicMsRange(dynamicAttackMinMs, dynamicAttackMaxMs),
+            dynamicAttackDefaultMs,
+            juce::AudioParameterFloatAttributes().withLabel("ms")));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::release), 1 },
+            label + "Release",
+            logarithmicMsRange(dynamicReleaseMinMs, dynamicReleaseMaxMs),
+            dynamicReleaseDefaultMs,
+            juce::AudioParameterFloatAttributes().withLabel("ms")));
     }
 
     return { parameters.begin(), parameters.end() };
@@ -233,6 +271,21 @@ BandTarget PluginState::bandTarget(int index) const noexcept
         const int placementIndex = juce::jlimit(0, stereoPlacementCount - 1, juce::roundToInt(band.placement->load()));
         target.placement = static_cast<StereoPlacement>(placementIndex);
     }
+
+    if (band.dynamicEnabled != nullptr)
+        target.dynamic.enabled = band.dynamicEnabled->load() >= 0.5f;
+
+    if (band.threshold != nullptr)
+        target.dynamic.thresholdDb = band.threshold->load();
+
+    if (band.range != nullptr)
+        target.dynamic.rangeDb = band.range->load();
+
+    if (band.attack != nullptr)
+        target.dynamic.attackMs = band.attack->load();
+
+    if (band.release != nullptr)
+        target.dynamic.releaseMs = band.release->load();
 
     return target;
 }
@@ -305,6 +358,36 @@ juce::ValueTree PluginState::copyState()
 void PluginState::replaceState(const juce::ValueTree& state)
 {
     apvts.replaceState(state);
+
+    // A v0.4 session has no dynamic children. Parameters missing from the
+    // tree go back to their defaults so a later save does not keep stale
+    // values from the instance that loaded it.
+    const char* fields[] = {
+        ParameterIDs::dynamics,
+        ParameterIDs::threshold,
+        ParameterIDs::range,
+        ParameterIDs::attack,
+        ParameterIDs::release
+    };
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        for (const char* field : fields)
+        {
+            const auto id = ParameterIDs::bandId(index, field);
+
+            if (state.getChildWithProperty("id", id).isValid())
+                continue;
+
+            if (auto* parameter = apvts.getParameter(id))
+            {
+                const float fallback = parameter->getDefaultValue();
+
+                if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
+                    parameter->setValueNotifyingHost(fallback);
+            }
+        }
+    }
 }
 
 } // namespace lindir

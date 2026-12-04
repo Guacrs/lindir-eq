@@ -46,6 +46,11 @@ private:
         std::atomic<float>* slope = nullptr;
         std::atomic<float>* solo = nullptr;
         std::atomic<float>* placement = nullptr;
+        std::atomic<float>* dynamicEnabled = nullptr;
+        std::atomic<float>* threshold = nullptr;
+        std::atomic<float>* range = nullptr;
+        std::atomic<float>* attack = nullptr;
+        std::atomic<float>* release = nullptr;
     };
 
     std::atomic<float>* outputGainDb = nullptr;

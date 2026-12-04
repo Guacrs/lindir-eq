@@ -39,12 +39,21 @@ private:
     juce::Label frequencyLabel;
     juce::Label gainLabel;
     juce::Label qLabel;
+    juce::Label thresholdLabel;
+    juce::Label rangeLabel;
+    juce::Label attackLabel;
+    juce::Label releaseLabel;
     juce::ComboBox typeBox;
     juce::ComboBox slopeBox;
     juce::ComboBox placementBox;
     juce::Slider frequencySlider;
     juce::Slider gainSlider;
     juce::Slider qSlider;
+    juce::Slider thresholdSlider;
+    juce::Slider rangeSlider;
+    juce::Slider attackSlider;
+    juce::Slider releaseSlider;
+    juce::TextButton dynamicButton;
     juce::TextButton bypassButton;
     juce::TextButton soloButton;
     juce::TextButton deleteButton;
@@ -55,6 +64,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> frequencyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> qAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> thresholdAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> rangeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attackAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> releaseAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dynamicAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> soloAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BandPanel)
