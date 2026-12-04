@@ -1100,16 +1100,17 @@ std::unique_ptr<juce::AudioPluginInstance> openAudioUnit(juce::AudioPluginFormat
     return {};
 }
 
-int applyPreviewLayout(juce::AudioPluginInstance& instance, bool sidechain)
+int applyPreviewLayout(juce::AudioPluginInstance& instance, bool)
 {
+    // The Audio Unit host refuses a disabled bus, so the sidechain stays
+    // enabled here. Presets that do not use it leave those channels silent.
     juce::AudioProcessor::BusesLayout layout;
     layout.inputBuses.add(juce::AudioChannelSet::stereo());
-    layout.inputBuses.add(sidechain ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::disabled());
+    layout.inputBuses.add(juce::AudioChannelSet::stereo());
     layout.outputBuses.add(juce::AudioChannelSet::stereo());
 
     if (! instance.setBusesLayout(layout))
-        return fail(sidechain ? "Hosted Audio Unit rejected a stereo sidechain layout"
-                              : "Hosted Audio Unit rejected a stereo layout");
+        return fail("Hosted Audio Unit rejected a stereo layout with a sidechain input");
 
     return 0;
 }
