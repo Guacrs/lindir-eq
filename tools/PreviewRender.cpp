@@ -91,6 +91,22 @@ struct PreviewBand
     float rangeDb = lindir::dynamicRangeDefaultDb;
     float attackMs = lindir::dynamicAttackDefaultMs;
     float releaseMs = lindir::dynamicReleaseDefaultMs;
+    bool external = false;
+};
+
+struct SidechainSource
+{
+    bool enabled = false;
+    float frequencyHz = 400.0f;
+    float amplitude = 0.25f;
+    float pulseHz = 2.0f;
+    float duty = 0.9f;
+};
+
+struct SidechainClock
+{
+    double time = 0.0;
+    double tonePhase = 0.0;
 };
 
 struct ResponseCheck
@@ -110,6 +126,7 @@ struct Preset
     bool bypass = false;
     juce::Array<PreviewBand> bands;
     juce::Array<ResponseCheck> responseChecks;
+    SidechainSource sidechain;
 };
 
 struct PreviewConfig
@@ -169,6 +186,12 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
                 band.rangeDb = static_cast<float>(static_cast<double>(bandVar.getProperty("rangeDb", lindir::dynamicRangeDefaultDb)));
                 band.attackMs = static_cast<float>(static_cast<double>(bandVar.getProperty("attackMs", lindir::dynamicAttackDefaultMs)));
                 band.releaseMs = static_cast<float>(static_cast<double>(bandVar.getProperty("releaseMs", lindir::dynamicReleaseDefaultMs)));
+                const auto trigger = bandVar.getProperty("trigger", "Internal").toString().trim();
+
+                if (trigger.equalsIgnoreCase("External"))
+                    band.external = true;
+                else if (! trigger.equalsIgnoreCase("Internal"))
+                    return fail(preset.name + " has an unknown trigger \"" + trigger + "\"");
 
                 if (lindir::stereoPlacementIndex(band.placement) == 0
                     && ! band.placement.trim().equalsIgnoreCase("Stereo"))
@@ -186,6 +209,27 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
                 preset.bands.add(band);
                 ++position;
             }
+        }
+
+        if (auto* sidechain = item.getProperty("sidechain", juce::var()).getDynamicObject())
+        {
+            preset.sidechain.enabled = true;
+            preset.sidechain.frequencyHz = static_cast<float>(static_cast<double>(sidechain->getProperty("frequencyHz")));
+            preset.sidechain.amplitude = static_cast<float>(static_cast<double>(sidechain->getProperty("amplitude")));
+            preset.sidechain.pulseHz = static_cast<float>(static_cast<double>(sidechain->getProperty("pulseHz")));
+            preset.sidechain.duty = static_cast<float>(static_cast<double>(sidechain->getProperty("duty")));
+
+            if (preset.sidechain.frequencyHz < 20.0f || preset.sidechain.frequencyHz > 20000.0f)
+                return fail(preset.name + " sidechain frequency is out of range");
+
+            if (preset.sidechain.amplitude <= 0.0f || preset.sidechain.amplitude > 1.0f)
+                return fail(preset.name + " sidechain amplitude must be above 0 and at most 1");
+
+            if (preset.sidechain.pulseHz <= 0.0f || preset.sidechain.pulseHz > 40.0f)
+                return fail(preset.name + " sidechain pulse rate is out of range");
+
+            if (preset.sidechain.duty <= 0.0f || preset.sidechain.duty > 1.0f)
+                return fail(preset.name + " sidechain duty must be above 0 and at most 1");
         }
 
         const auto* checks = item.getProperty("responseChecks", juce::var()).getArray();
@@ -460,28 +504,55 @@ int setBypass(juce::AudioPluginInstance& instance, bool bypassed)
     return 0;
 }
 
+float nextSidechainSample(const SidechainSource& source, SidechainClock& clock, double sampleRate)
+{
+    const double period = 1.0 / static_cast<double>(source.pulseHz);
+    const double position = std::fmod(clock.time, period);
+    const bool open = position < period * static_cast<double>(source.duty);
+    const float value = open ? source.amplitude * static_cast<float>(std::sin(clock.tonePhase)) : 0.0f;
+    clock.tonePhase += juce::MathConstants<double>::twoPi * static_cast<double>(source.frequencyHz) / sampleRate;
+    clock.time += 1.0 / sampleRate;
+    return value;
+}
+
 void renderThroughPlugin(juce::AudioPluginInstance& instance,
                          const juce::AudioBuffer<float>& source,
                          juce::AudioBuffer<float>& rendered,
-                         int blockSize)
+                         int blockSize,
+                         const SidechainSource& sidechain)
 {
     rendered.setSize(source.getNumChannels(), source.getNumSamples());
     rendered.clear();
 
-    juce::AudioBuffer<float> block(source.getNumChannels(), blockSize);
+    const int bufferChannels = std::max(instance.getTotalNumInputChannels(), instance.getTotalNumOutputChannels());
+    const int mainChannels = std::min(source.getNumChannels(), instance.getMainBusNumInputChannels());
+    const int sideStart = instance.getMainBusNumInputChannels();
+    const int sideCount = sidechain.enabled ? instance.getChannelCountOfBus(true, 1) : 0;
+    juce::AudioBuffer<float> block(std::max(bufferChannels, source.getNumChannels()), blockSize);
     juce::MidiBuffer midi;
+    SidechainClock clock;
     const int numSamples = source.getNumSamples();
 
     for (int offset = 0; offset < numSamples; offset += blockSize)
     {
         const int count = std::min(blockSize, numSamples - offset);
+        block.clear();
 
-        for (int channel = 0; channel < source.getNumChannels(); ++channel)
+        for (int channel = 0; channel < mainChannels; ++channel)
             block.copyFrom(channel, 0, source, channel, offset, count);
 
-        juce::AudioBuffer<float> slice(block.getArrayOfWritePointers(),
-                                        block.getNumChannels(),
-                                        count);
+        if (sideCount > 0)
+        {
+            for (int sample = 0; sample < count; ++sample)
+            {
+                const float value = nextSidechainSample(sidechain, clock, instance.getSampleRate());
+
+                for (int channel = 0; channel < sideCount; ++channel)
+                    block.setSample(sideStart + channel, sample, value);
+            }
+        }
+
+        juce::AudioBuffer<float> slice(block.getArrayOfWritePointers(), bufferChannels, count);
         instance.processBlock(slice, midi);
 
         for (int channel = 0; channel < source.getNumChannels(); ++channel)
@@ -695,6 +766,21 @@ int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool l
     if (const int status = confirmPlain(*release, label + "Release", band.releaseMs, releaseTolerance, logValues))
         return status;
 
+    auto* trigger = findParameter(instance, label + "Trigger");
+
+    if (trigger == nullptr)
+        return fail("Hosted Audio Unit is missing the trigger for band " + juce::String(band.index));
+
+    const int triggerIndex = band.external ? 1 : 0;
+    trigger->setValueNotifyingHost(lindir::normalisedIndex(triggerIndex, lindir::triggerChoiceCount));
+    const juce::String triggerText = trigger->getCurrentValueAsText();
+
+    if (! triggerText.equalsIgnoreCase(lindir::triggerNames[triggerIndex]))
+        return fail(label + "Trigger reads \"" + triggerText + "\"");
+
+    if (logValues)
+        logLine("  " + label + "Trigger reads " + triggerText);
+
     return 0;
 }
 
@@ -702,6 +788,7 @@ float measureToneDb(juce::AudioPluginInstance& instance,
                     double frequency,
                     double sampleRate,
                     int blockSize,
+                    const SidechainSource& sidechain,
                     juce::String& error)
 {
     constexpr float amplitude = 0.05f;
@@ -709,9 +796,14 @@ float measureToneDb(juce::AudioPluginInstance& instance,
     constexpr int captureSamples = 4800;
     const int total = settleSamples + captureSamples;
     const double step = juce::MathConstants<double>::twoPi * frequency / sampleRate;
-    juce::AudioBuffer<float> block(2, blockSize);
+    const int bufferChannels = std::max(instance.getTotalNumInputChannels(), instance.getTotalNumOutputChannels());
+    const int mainChannels = std::max(1, instance.getMainBusNumInputChannels());
+    const int sideStart = instance.getMainBusNumInputChannels();
+    const int sideCount = sidechain.enabled ? instance.getChannelCountOfBus(true, 1) : 0;
+    juce::AudioBuffer<float> block(std::max(2, bufferChannels), blockSize);
     juce::MidiBuffer midi;
     double phase = 0.0;
+    SidechainClock clock;
     double energy = 0.0;
     int captured = 0;
     int done = 0;
@@ -719,16 +811,26 @@ float measureToneDb(juce::AudioPluginInstance& instance,
     while (done < total)
     {
         const int count = std::min(blockSize, total - done);
+        block.clear();
 
         for (int sample = 0; sample < count; ++sample)
         {
             const float value = amplitude * static_cast<float>(std::sin(phase));
             phase += step;
-            block.setSample(0, sample, value);
-            block.setSample(1, sample, value);
+
+            for (int channel = 0; channel < std::min(2, mainChannels); ++channel)
+                block.setSample(channel, sample, value);
+
+            if (sideCount > 0)
+            {
+                const float side = nextSidechainSample(sidechain, clock, sampleRate);
+
+                for (int channel = 0; channel < sideCount; ++channel)
+                    block.setSample(sideStart + channel, sample, side);
+            }
         }
 
-        juce::AudioBuffer<float> slice(block.getArrayOfWritePointers(), block.getNumChannels(), count);
+        juce::AudioBuffer<float> slice(block.getArrayOfWritePointers(), std::max(2, bufferChannels), count);
         instance.processBlock(slice, midi);
 
         for (int sample = 0; sample < count; ++sample)
@@ -897,7 +999,7 @@ int renderFrequencyResponse(juce::AudioPluginInstance& instance,
     {
         const double hz = startHz * std::pow(endHz / startHz, static_cast<double>(index) / static_cast<double>(pointCount - 1));
         juce::String error;
-        const float measured = measureToneDb(instance, hz, sampleRate, blockSize, error);
+        const float measured = measureToneDb(instance, hz, sampleRate, blockSize, preset.sidechain, error);
 
         if (error.isNotEmpty())
             return fail(preset.fileName + ": " + error);
@@ -917,6 +1019,7 @@ int renderFrequencyResponse(juce::AudioPluginInstance& instance,
                                               static_cast<double>(check.frequencyHz),
                                               sampleRate,
                                               blockSize,
+                                              preset.sidechain,
                                               error);
 
         if (error.isNotEmpty())
@@ -997,6 +1100,21 @@ std::unique_ptr<juce::AudioPluginInstance> openAudioUnit(juce::AudioPluginFormat
     return {};
 }
 
+int applyPreviewLayout(juce::AudioPluginInstance& instance, bool)
+{
+    // The Audio Unit host refuses a disabled bus, so the sidechain stays
+    // enabled here. Presets that do not use it leave those channels silent.
+    juce::AudioProcessor::BusesLayout layout;
+    layout.inputBuses.add(juce::AudioChannelSet::stereo());
+    layout.inputBuses.add(juce::AudioChannelSet::stereo());
+    layout.outputBuses.add(juce::AudioChannelSet::stereo());
+
+    if (! instance.setBusesLayout(layout))
+        return fail("Hosted Audio Unit rejected a stereo layout with a sidechain input");
+
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -1055,12 +1173,8 @@ int main(int argc, char* argv[])
 
     logLine("Render path: AudioPluginFormatManager + AudioUnitPluginFormat");
 
-    juce::AudioProcessor::BusesLayout layout;
-    layout.inputBuses.add(juce::AudioChannelSet::stereo());
-    layout.outputBuses.add(juce::AudioChannelSet::stereo());
-
-    if (! instance->setBusesLayout(layout))
-        return fail("Hosted Audio Unit rejected a stereo layout");
+    if (const int layoutStatus = applyPreviewLayout(*instance, false))
+        return layoutStatus;
 
     instance->setNonRealtime(true);
     instance->setRateAndBufferSizeDetails(config.sampleRate, config.blockSize);
@@ -1074,6 +1188,9 @@ int main(int argc, char* argv[])
     for (const auto& preset : config.presets)
     {
         logLine("Rendering " + preset.fileName + ".wav");
+
+        if (const int layoutStatus = applyPreviewLayout(*instance, preset.sidechain.enabled))
+            return layoutStatus;
 
         for (int index = 0; index < lindir::maxBands; ++index)
         {
@@ -1112,7 +1229,7 @@ int main(int argc, char* argv[])
         instance->prepareToPlay(config.sampleRate, config.blockSize);
 
         juce::AudioBuffer<float> rendered;
-        renderThroughPlugin(*instance, sourceOnDisk, rendered, config.blockSize);
+        renderThroughPlugin(*instance, sourceOnDisk, rendered, config.blockSize, preset.sidechain);
 
         const juce::File renderedFile = outputDir.getChildFile(preset.fileName + ".wav");
 

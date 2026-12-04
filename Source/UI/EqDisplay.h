@@ -16,7 +16,12 @@ class EqDisplay : public juce::Component
 public:
     explicit EqDisplay(LindirEQAudioProcessor&);
 
-    void setSpectrum(const float* preDecibels, const float* postDecibels, AnalyzerMode mode, double sampleRate);
+    void setSpectrum(const float* preDecibels,
+                     const float* postDecibels,
+                     const float* sidechainDecibels,
+                     bool showSidechain,
+                     AnalyzerMode mode,
+                     double sampleRate);
     juce::Rectangle<float> getPlotBounds() const;
     int getSelectedBand() const noexcept { return selectedBand; }
     void setSelectedBand(int index);
@@ -64,6 +69,8 @@ private:
     LindirEQAudioProcessor& processor;
     const float* preDecibels = nullptr;
     const float* postDecibels = nullptr;
+    const float* sidechainDecibels = nullptr;
+    bool showSidechainTrace = false;
     AnalyzerMode analyzerMode = AnalyzerMode::both;
     double spectrumRate = 48000.0;
 

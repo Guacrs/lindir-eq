@@ -152,7 +152,7 @@ target_link_libraries(LindirScreenshot
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
-add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp)
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE

@@ -17,6 +17,7 @@ void prepare(lindir::LindirEQAudioProcessor& processor, double sampleRate, int b
 {
     juce::AudioProcessor::BusesLayout layout;
     layout.inputBuses.add(juce::AudioChannelSet::stereo());
+    layout.inputBuses.add(juce::AudioChannelSet::disabled());
     layout.outputBuses.add(juce::AudioChannelSet::stereo());
     REQUIRE(processor.setBusesLayout(layout));
     processor.setRateAndBufferSizeDetails(sampleRate, blockSize);

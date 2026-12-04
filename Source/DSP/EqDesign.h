@@ -88,6 +88,7 @@ inline constexpr float dynamicReleaseDefaultMs = 100.0f;
 struct DynamicTarget
 {
     bool enabled = false;
+    bool external = false;
     float thresholdDb = dynamicThresholdDefaultDb;
     float rangeDb = dynamicRangeDefaultDb;
     float attackMs = dynamicAttackDefaultMs;

@@ -19,6 +19,7 @@ inline const juce::Colour muted { 0xffa59886 };
 inline const juce::Colour copper { 0xffe09a55 };
 inline const juce::Colour solo { 0xfff0d48a };
 inline const juce::Colour preTrace { 0xff8d907c };
+inline const juce::Colour sidechainTrace { 0xff6cb6ff };
 inline const juce::Colour danger { 0xffc46a5a };
 
 inline juce::Colour band(int index) noexcept

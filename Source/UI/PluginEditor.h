@@ -57,6 +57,7 @@ private:
     EqDisplay display;
     BandPanel panel;
     juce::ComboBox analyzerBox;
+    juce::TextButton sidechainButton;
     juce::ComboBox rangeBox;
     juce::ComboBox scaleBox;
     juce::TextButton snapButton;
@@ -72,6 +73,7 @@ private:
     juce::TextButton bypassButton;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> analyzerAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> sidechainAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rangeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> scaleAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> snapAttachment;

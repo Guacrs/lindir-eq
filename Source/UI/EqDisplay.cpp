@@ -89,9 +89,16 @@ EqDisplay::EqDisplay(LindirEQAudioProcessor& processorIn)
     qEntry.onEscapeKey = cancel;
 }
 
-void EqDisplay::setSpectrum(const float* newPre, const float* newPost, AnalyzerMode mode, double sampleRate)
+void EqDisplay::setSpectrum(const float* newPre,
+                            const float* newPost,
+                            const float* newSidechain,
+                            bool showSidechain,
+                            AnalyzerMode mode,
+                            double sampleRate)
 {
     preDecibels = newPre;
+    sidechainDecibels = newSidechain;
+    showSidechainTrace = showSidechain;
     postDecibels = newPost;
     analyzerMode = mode;
     spectrumRate = sampleRate > 1000.0 ? sampleRate : 48000.0;
@@ -386,6 +393,9 @@ void EqDisplay::paint(juce::Graphics& g)
 
     if (drawPre)
         strokeSpectrum(preDecibels, palette::preTrace, 0.16f, 0.45f);
+
+    if (showSidechainTrace)
+        strokeSpectrum(sidechainDecibels, palette::sidechainTrace, 0.14f, 0.72f);
 
     if (drawPost)
         strokeSpectrum(postDecibels, palette::copper, 0.22f, 0.85f);

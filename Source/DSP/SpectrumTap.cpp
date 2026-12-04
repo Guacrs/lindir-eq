@@ -30,14 +30,18 @@ SpectrumTap::SpectrumTap()
 {
     preQueue.assign(static_cast<std::size_t>(queueCapacity), 0.0f);
     postQueue.assign(static_cast<std::size_t>(queueCapacity), 0.0f);
+    sideQueue.assign(static_cast<std::size_t>(queueCapacity), 0.0f);
     preHistory.assign(static_cast<std::size_t>(fftSize), 0.0f);
     postHistory.assign(static_cast<std::size_t>(fftSize), 0.0f);
+    sideHistory.assign(static_cast<std::size_t>(fftSize), 0.0f);
     window.assign(static_cast<std::size_t>(fftSize), 0.0f);
     fftBlock.assign(static_cast<std::size_t>(fftSize * 2), 0.0f);
     preTarget.fill(silenceDb);
     postTarget.fill(silenceDb);
+    sideTarget.fill(silenceDb);
     preSmooth.fill(silenceDb);
     postSmooth.fill(silenceDb);
+    sideSmooth.fill(silenceDb);
 
     windowSum = 0.0;
 
@@ -65,20 +69,26 @@ void SpectrumTap::reset() noexcept
 {
     preFifo.reset();
     postFifo.reset();
+    sideFifo.reset();
     std::fill(preHistory.begin(), preHistory.end(), 0.0f);
     std::fill(postHistory.begin(), postHistory.end(), 0.0f);
+    std::fill(sideHistory.begin(), sideHistory.end(), 0.0f);
     preWrite = 0;
     postWrite = 0;
+    sideWrite = 0;
     preCount = 0;
     postCount = 0;
+    sideCount = 0;
     samplesSinceFft = 0;
     primed = false;
     pendingPre.store(0, std::memory_order_relaxed);
     pendingPost.store(0, std::memory_order_relaxed);
     preTarget.fill(silenceDb);
     postTarget.fill(silenceDb);
+    sideTarget.fill(silenceDb);
     preSmooth.fill(silenceDb);
     postSmooth.fill(silenceDb);
+    sideSmooth.fill(silenceDb);
 }
 
 void SpectrumTap::setCapturing(bool shouldCapture) noexcept
@@ -106,20 +116,12 @@ void SpectrumTap::writeFifo(juce::AbstractFifo& fifo, std::vector<float>& destin
     fifo.finishedWrite(size1 + size2);
 }
 
-void SpectrumTap::pushPre(const juce::AudioBuffer<float>& buffer) noexcept
+void SpectrumTap::pushMono(juce::AbstractFifo& fifo, std::vector<float>& destination, const juce::AudioBuffer<float>& buffer) noexcept
 {
-    if (! capturing.load(std::memory_order_relaxed))
-        return;
-
-    const int numSamples = buffer.getNumSamples();
-    const int space = preFifo.getFreeSpace();
-    const int count = std::min(numSamples, space);
+    const int count = std::min(buffer.getNumSamples(), fifo.getFreeSpace());
 
     if (count <= 0)
-    {
-        pendingPre.store(0, std::memory_order_relaxed);
         return;
-    }
 
     float mono[256];
     int written = 0;
@@ -131,10 +133,26 @@ void SpectrumTap::pushPre(const juce::AudioBuffer<float>& buffer) noexcept
         for (int index = 0; index < chunk; ++index)
             mono[index] = averageSample(buffer, written + index);
 
-        writeFifo(preFifo, preQueue, mono, chunk);
+        writeFifo(fifo, destination, mono, chunk);
         written += chunk;
     }
+}
 
+void SpectrumTap::pushPre(const juce::AudioBuffer<float>& buffer) noexcept
+{
+    if (! capturing.load(std::memory_order_relaxed))
+        return;
+
+    const int space = preFifo.getFreeSpace();
+    const int count = std::min(buffer.getNumSamples(), space);
+
+    if (count <= 0)
+    {
+        pendingPre.store(0, std::memory_order_relaxed);
+        return;
+    }
+
+    pushMono(preFifo, preQueue, buffer);
     pendingPre.store(count, std::memory_order_relaxed);
 }
 
@@ -167,6 +185,14 @@ void SpectrumTap::pushDry(const juce::AudioBuffer<float>& buffer) noexcept
 {
     pushPre(buffer);
     pushPost(buffer);
+}
+
+void SpectrumTap::pushSidechain(const juce::AudioBuffer<float>& buffer) noexcept
+{
+    if (! capturing.load(std::memory_order_relaxed))
+        return;
+
+    pushMono(sideFifo, sideQueue, buffer);
 }
 
 void SpectrumTap::readIntoHistory(juce::AbstractFifo& fifo, std::vector<float>& source, std::vector<float>& history,
@@ -260,6 +286,9 @@ void SpectrumTap::consume() noexcept
     readIntoHistory(postFifo, postQueue, postHistory, postWrite, postCount);
     // post read also adds to samplesSinceFft; keep the hop based on one stream.
     samplesSinceFft = before + preAdvance;
+    const int afterMain = samplesSinceFft;
+    readIntoHistory(sideFifo, sideQueue, sideHistory, sideWrite, sideCount);
+    samplesSinceFft = afterMain;
 
     const bool ready = preCount >= fftSize && postCount >= fftSize && samplesSinceFft >= fftSize / 2;
 
@@ -267,6 +296,10 @@ void SpectrumTap::consume() noexcept
     {
         analyse(preHistory, preWrite, preTarget);
         analyse(postHistory, postWrite, postTarget);
+
+        if (sideCount >= fftSize)
+            analyse(sideHistory, sideWrite, sideTarget);
+
         samplesSinceFft = 0;
         primed = true;
     }
@@ -276,11 +309,13 @@ void SpectrumTap::consume() noexcept
         {
             preTarget[static_cast<std::size_t>(index)] = std::max(silenceDb, preTarget[static_cast<std::size_t>(index)] - 2.0f);
             postTarget[static_cast<std::size_t>(index)] = std::max(silenceDb, postTarget[static_cast<std::size_t>(index)] - 2.0f);
+            sideTarget[static_cast<std::size_t>(index)] = std::max(silenceDb, sideTarget[static_cast<std::size_t>(index)] - 2.0f);
         }
     }
 
     smoothTowards(preSmooth, preTarget);
     smoothTowards(postSmooth, postTarget);
+    smoothTowards(sideSmooth, sideTarget);
 }
 
 float SpectrumTap::displayHz(int index) const noexcept

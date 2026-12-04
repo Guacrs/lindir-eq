@@ -19,6 +19,7 @@ void prepare(lindir::LindirEQAudioProcessor& processor, double sampleRate, int b
 {
     juce::AudioProcessor::BusesLayout layout;
     layout.inputBuses.add(juce::AudioChannelSet::stereo());
+    layout.inputBuses.add(juce::AudioChannelSet::disabled());
     layout.outputBuses.add(juce::AudioChannelSet::stereo());
     REQUIRE(processor.setBusesLayout(layout));
     processor.setRateAndBufferSizeDetails(sampleRate, blockSize);
@@ -380,7 +381,8 @@ TEST_CASE("Dynamic parameters round-trip and a v0.4 session stays static")
         const auto id = legacy.getChild(index).getProperty("id").toString();
 
         if (id.endsWith(".dynamics") || id.endsWith(".threshold") || id.endsWith(".range")
-            || id.endsWith(".attack") || id.endsWith(".release"))
+            || id.endsWith(".attack") || id.endsWith(".release") || id.endsWith(".trigger")
+            || id == lindir::ParameterIDs::sidechainTrace)
             legacy.removeChild(index, nullptr);
     }
 
@@ -389,6 +391,8 @@ TEST_CASE("Dynamic parameters round-trip and a v0.4 session stays static")
     lindir::LindirEQAudioProcessor dirty;
     setBand(dirty, 2, true, lindir::EqType::bell, 400.0f, -6.0f, 2.0f, 12);
     setDynamics(dirty, 2, true, -10.0f, 9.0f, 40.0f, 400.0f);
+    lindir::setBandTrigger(dirty.getState(), 2, true);
+    *parameter<juce::AudioParameterBool>(dirty, lindir::ParameterIDs::sidechainTrace) = true;
     dirty.getState().replaceState(legacy);
 
     const auto loaded = dirty.getState().bandTarget(2);
@@ -401,6 +405,8 @@ TEST_CASE("Dynamic parameters round-trip and a v0.4 session stays static")
     REQUIRE(std::abs(loaded.dynamic.rangeDb) < 0.05f);
     REQUIRE(std::abs(loaded.dynamic.attackMs - lindir::dynamicAttackDefaultMs) < 0.3f);
     REQUIRE(std::abs(loaded.dynamic.releaseMs - lindir::dynamicReleaseDefaultMs) < 1.0f);
+    REQUIRE_FALSE(loaded.dynamic.external);
+    REQUIRE_FALSE(dirty.getState().isSidechainTraceEnabled());
 
     lindir::LindirEQAudioProcessor reference;
     setBand(reference, 2, true, lindir::EqType::highShelf, loaded.frequencyHz, loaded.gainDb, loaded.q, 12);
