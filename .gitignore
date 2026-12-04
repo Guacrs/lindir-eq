@@ -1,0 +1,5 @@
+build/
+.DS_Store
+*.xcuserstate
+CMakeUserPresets.json
+compile_commands.json

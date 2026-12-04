@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test, and auval
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Tool versions
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          cmake --version
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Configure universal build
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0"
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure --timeout 120
+
+      - name: Verify universal binary, sign, install, and auval
+        run: |
+          set -euo pipefail
+
+          set +o pipefail
+          COMPONENT=$(find build -type d -name 'Lindir EQ.component' -print | head -n 1)
+          set -o pipefail
+          if [[ -z "${COMPONENT}" ]]; then
+            echo "Audio Unit bundle was not produced"
+            find build \( -type d -name 'LindirEQ_artefacts' -o -name '*.component' \) -print
+            exit 1
+          fi
+
+          BINARY="${COMPONENT}/Contents/MacOS/Lindir EQ"
+          if [[ ! -f "${BINARY}" ]]; then
+            echo "Audio Unit executable was not found at ${BINARY}"
+            find "${COMPONENT}" -type f -print
+            exit 1
+          fi
+
+          echo "Bundle: ${COMPONENT}"
+          lipo -info "${BINARY}"
+          ARCHS=$(lipo -archs "${BINARY}")
+          echo "${ARCHS}" | grep -qw arm64
+          echo "${ARCHS}" | grep -qw x86_64
+
+          echo "Info.plist AudioComponents:"
+          plutil -p "${COMPONENT}/Contents/Info.plist"
+
+          xattr -cr "${COMPONENT}" || true
+          codesign --force --deep --sign - "${COMPONENT}"
+          codesign --verify --verbose=2 "${COMPONENT}"
+
+          DEST="${HOME}/Library/Audio/Plug-Ins/Components"
+          mkdir -p "${DEST}"
+          rm -rf "${DEST}/Lindir EQ.component"
+          ditto "${COMPONENT}" "${DEST}/Lindir EQ.component"
+          killall -9 AudioComponentRegistrar || true
+
+          auval -v aufx Lndr Guac 2>&1 | tee "${RUNNER_TEMP}/auval.txt"
+          grep -q "AU VALIDATION SUCCEEDED" "${RUNNER_TEMP}/auval.txt"
+
+          mkdir -p dist
+          ditto -c -k --keepParent "${COMPONENT}" dist/LindirEQ-AU.zip
+          unzip -t dist/LindirEQ-AU.zip
+          find dist -maxdepth 2 -print
+
+      - name: Upload Audio Unit
+        uses: actions/upload-artifact@v7
+        with:
+          name: LindirEQ-AU
+          path: dist/LindirEQ-AU.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    name: GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Audio Unit
+        uses: actions/download-artifact@v7
+        with:
+          name: LindirEQ-AU
+          path: dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/LindirEQ-AU.zip
+          body: |
+            Personal-use Lindir EQ Audio Unit, stage 1.
+
+            Audio Unit type `aufx`, plugin code `Lndr`, manufacturer code `Guac`.
+
+            Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
