@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirEQ
-    VERSION 0.1.0
+    VERSION 0.1.1
     DESCRIPTION "Lindir EQ"
     LANGUAGES C CXX)
 
@@ -91,6 +91,33 @@ if(APPLE)
             LindirEQCore
             juce::juce_recommended_config_flags
         PRIVATE
+            juce::juce_recommended_warning_flags)
+
+    # Hosts the built Audio Unit and writes the CI preview WAVs.
+    # Presets are a JSON list so later stages can add EQ curves without a workflow change.
+    juce_add_console_app(LindirPreview
+        PRODUCT_NAME "LindirPreview"
+        COMPANY_NAME "Guacrs"
+        BUNDLE_ID com.guacrs.lindireq.preview
+        PLUGIN_MANUFACTURER_CODE Guac
+        PLUGIN_CODE Prev
+        PLUGINHOST_AU TRUE
+        NEEDS_WEB_BROWSER FALSE
+        NEEDS_CURL FALSE)
+
+    target_sources(LindirPreview PRIVATE tools/PreviewRender.cpp)
+
+    target_compile_definitions(LindirPreview
+        PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_DISPLAY_SPLASH_SCREEN=1)
+
+    target_link_libraries(LindirPreview
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_audio_processors
+            juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
 else()
     message(STATUS "Lindir EQ Audio Unit is built on macOS only. Configuring the unit tests.")

@@ -108,11 +108,41 @@ jobs:
           unzip -t dist/LindirEQ-AU.zip
           find dist -maxdepth 2 -print
 
+      - name: Render audio previews
+        run: |
+          set -euo pipefail
+
+          set +o pipefail
+          COMPONENT=$(find build -type d -name 'Lindir EQ.component' -print | head -n 1)
+          PREVIEW=$(find build -type f -name LindirPreview -not -path '*.dSYM/*' -print | head -n 1)
+          set -o pipefail
+
+          if [[ -z "${COMPONENT}" || -z "${PREVIEW}" ]]; then
+            echo "Preview render needs the Audio Unit bundle and LindirPreview"
+            echo "component=${COMPONENT:-missing}"
+            echo "preview=${PREVIEW:-missing}"
+            exit 1
+          fi
+
+          codesign --force --sign - "${PREVIEW}"
+          mkdir -p dist/audio-previews
+          "${PREVIEW}" "${COMPONENT}" previews/presets.json dist/audio-previews
+          ditto -c -k --keepParent dist/audio-previews dist/LindirEQ-audio-previews.zip
+          unzip -l dist/LindirEQ-audio-previews.zip
+
       - name: Upload Audio Unit
         uses: actions/upload-artifact@v7
         with:
           name: LindirEQ-AU
           path: dist/LindirEQ-AU.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload audio previews
+        uses: actions/upload-artifact@v7
+        with:
+          name: LindirEQ-audio-previews
+          path: dist/LindirEQ-audio-previews.zip
           if-no-files-found: error
           retention-days: 90
 
@@ -131,15 +161,26 @@ jobs:
           name: LindirEQ-AU
           path: dist
 
+      - name: Download audio previews
+        uses: actions/download-artifact@v7
+        with:
+          name: LindirEQ-audio-previews
+          path: dist
+
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/LindirEQ-AU.zip
+          fail_on_unmatched_files: true
+          files: |
+            dist/LindirEQ-AU.zip
+            dist/LindirEQ-audio-previews.zip
           body: |
-            Personal-use Lindir EQ Audio Unit, stage 1.
+            Personal-use Lindir EQ Audio Unit.
 
             Audio Unit type `aufx`, plugin code `Lndr`, manufacturer code `Guac`.
 
-            Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
+            `LindirEQ-AU.zip` is the plug-in. Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
+
+            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit. Presets are listed in `previews/presets.json` (default, output gain −6 dB, output gain +6 dB, and bypass).
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

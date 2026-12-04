@@ -75,6 +75,23 @@ ditto -c -k --keepParent "$COMPONENT" LindirEQ-AU.zip
 
 Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`.
 
+## Audio previews
+
+CI also renders a 10 second synthetic source through the built Audio Unit and uploads `LindirEQ-audio-previews.zip` on every run. The source is original: a short musical loop plus a sine sweep, 48 kHz, stereo, 24-bit. Nothing in it is a recording.
+
+`LindirPreview` hosts the installed Audio Unit with JUCE's `AudioPluginFormatManager` and `AudioUnitPluginFormat`. It does not call the processor in-process. Presets are the list in [previews/presets.json](previews/presets.json). Each entry sets `outputGainDb` and `bypass`. Add another object to that list to render another setting. A later stage can put an EQ curve on an entry as a `bands` array (`type`, `frequencyHz`, `gainDb`, `q`); the current renderer records that the curve is present and still applies only gain and bypass.
+
+After the plug-in is installed:
+
+```bash
+build/LindirPreview_artefacts/Release/LindirPreview \
+  "$HOME/Library/Audio/Plug-Ins/Components/Lindir EQ.component" \
+  previews/presets.json \
+  /tmp/lindir-previews
+```
+
+The folder contains `source.wav`, one WAV per preset, `presets.json`, and `render-notes.txt`. The tool checks the settled level of each render (bypass is compared with the dry source, including the bypass preset that asks for +6 dB underneath).
+
 ## Licence
 
 Lindir EQ is free software licensed under the GNU General Public License version 3, or any later version. See [LICENSE](LICENSE).

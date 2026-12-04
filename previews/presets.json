@@ -1,0 +1,28 @@
+{
+  "_comment": "One object per preview. outputGainDb and bypass are applied by LindirPreview. To add a later EQ curve, append an object and a bands array of { \"type\", \"frequencyHz\", \"gainDb\", \"q\" }. Unknown keys are ignored until the renderer learns them. The bypass preview sets gain to +6 dB so a bypass that fails to engage is audible and fails the level check.",
+  "sampleRate": 48000,
+  "durationSeconds": 10,
+  "blockSize": 480,
+  "presets": [
+    {
+      "name": "default",
+      "outputGainDb": 0,
+      "bypass": false
+    },
+    {
+      "name": "gain-minus-6",
+      "outputGainDb": -6,
+      "bypass": false
+    },
+    {
+      "name": "gain-plus-6",
+      "outputGainDb": 6,
+      "bypass": false
+    },
+    {
+      "name": "bypass",
+      "outputGainDb": 6,
+      "bypass": true
+    }
+  ]
+}
