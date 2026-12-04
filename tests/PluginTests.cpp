@@ -18,6 +18,7 @@ void prepare(lindir::LindirEQAudioProcessor& processor, int channels, double sam
     juce::AudioProcessor::BusesLayout layout;
     const auto set = channels == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo();
     layout.inputBuses.add(set);
+    layout.inputBuses.add(juce::AudioChannelSet::disabled());
     layout.outputBuses.add(set);
     REQUIRE(processor.setBusesLayout(layout));
     processor.setRateAndBufferSizeDetails(sampleRate, blockSize);

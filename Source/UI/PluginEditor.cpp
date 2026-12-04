@@ -163,6 +163,13 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     analyzerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::analyzer, analyzerBox);
 
+    sidechainButton.setClickingTogglesState(true);
+    sidechainButton.setButtonText("SC");
+    sidechainButton.setColour(juce::TextButton::buttonOnColourId, palette::sidechainTrace.withAlpha(0.85f));
+    content->addAndMakeVisible(sidechainButton);
+    sidechainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::sidechainTrace, sidechainButton);
+
     rangeBox.addItemList(displayRangeNames(), 1);
     content->addAndMakeVisible(rangeBox);
     rangeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
@@ -369,10 +376,14 @@ void PluginEditor::parameterChanged(const juce::String& parameterID, float newVa
 void PluginEditor::timerCallback()
 {
     const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
+    const bool sidechainConnected = processor.isSidechainConnected();
     processor.getSpectrum().setCapturing(showAnalyzer);
     processor.getSpectrum().consume();
+    sidechainButton.setAlpha(sidechainConnected ? 1.0f : 0.45f);
     display.setSpectrum(processor.getSpectrum().preDecibels(),
                         processor.getSpectrum().postDecibels(),
+                        processor.getSpectrum().sidechainDecibels(),
+                        processor.getState().isSidechainTraceEnabled() && sidechainConnected,
                         processor.getState().getAnalyzerMode(),
                         processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0);
     panel.refreshFromParameters();
@@ -444,7 +455,9 @@ void PluginEditor::layoutContent(int width, int height)
     auto bar = bounds.removeFromTop(58).reduced(8, 10);
     bar.removeFromLeft(148);
 
-    analyzerBox.setBounds(bar.removeFromLeft(104).withSizeKeepingCentre(104, 28));
+    analyzerBox.setBounds(bar.removeFromLeft(88).withSizeKeepingCentre(88, 28));
+    bar.removeFromLeft(4);
+    sidechainButton.setBounds(bar.removeFromLeft(36).withSizeKeepingCentre(36, 28));
     bar.removeFromLeft(4);
     rangeBox.setBounds(bar.removeFromLeft(58).withSizeKeepingCentre(58, 28));
     bar.removeFromLeft(4);

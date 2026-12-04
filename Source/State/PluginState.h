@@ -28,6 +28,7 @@ public:
     float getUiScale() const noexcept;
     bool isFullScreen() const noexcept;
     AnalyzerMode getAnalyzerMode() const noexcept;
+    bool isSidechainTraceEnabled() const noexcept;
     BandTarget bandTarget(int index) const noexcept;
 
     juce::ValueTree copyState();
@@ -51,11 +52,13 @@ private:
         std::atomic<float>* range = nullptr;
         std::atomic<float>* attack = nullptr;
         std::atomic<float>* release = nullptr;
+        std::atomic<float>* trigger = nullptr;
     };
 
     std::atomic<float>* outputGainDb = nullptr;
     std::atomic<float>* bypass = nullptr;
     std::atomic<float>* analyzer = nullptr;
+    std::atomic<float>* sidechainTrace = nullptr;
     std::atomic<float>* phaseInvert = nullptr;
     std::atomic<float>* gainScale = nullptr;
     std::atomic<float>* displayRange = nullptr;

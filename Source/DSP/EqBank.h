@@ -27,7 +27,7 @@ public:
         dynamics.setGainScale(scale);
     }
     void snapTargets() noexcept;
-    void process(juce::AudioBuffer<float>& buffer) noexcept;
+    void process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr) noexcept;
 
 private:
     static constexpr int maxChannels = 2;

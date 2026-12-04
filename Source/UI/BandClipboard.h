@@ -9,8 +9,9 @@ namespace lindir
 {
 
 // One line per band: type frequency gain q slope enabled placement, then
-// dynamics threshold range attack release. The first line is the header.
-// Lines written before dynamics omit the last five fields and paste as static.
+// dynamics threshold range attack release trigger. The first line is the header.
+// Lines written before dynamics omit the last fields and paste as static.
+// Lines written before the trigger omit that field and paste as internal.
 inline juce::String bandsToClipboard(const PluginState& state, const int* indices, int count)
 {
     juce::String text = "LINDIR-BANDS 1\n";
@@ -34,7 +35,8 @@ inline juce::String bandsToClipboard(const PluginState& state, const int* indice
              << juce::String(band.dynamic.thresholdDb, 4) << " "
              << juce::String(band.dynamic.rangeDb, 4) << " "
              << juce::String(band.dynamic.attackMs, 4) << " "
-             << juce::String(band.dynamic.releaseMs, 4) << "\n";
+             << juce::String(band.dynamic.releaseMs, 4) << " "
+             << (band.dynamic.external ? "External" : "Internal") << "\n";
     }
 
     return text;
@@ -91,6 +93,12 @@ inline int pasteBandsFromClipboard(PluginState& state, const juce::String& text)
                             parts[9].getFloatValue(),
                             parts[10].getFloatValue(),
                             parts[11].getFloatValue());
+        }
+
+        if (parts.size() >= 13)
+        {
+            const auto token = parts[12].trim();
+            setBandTrigger(state, slot, token.equalsIgnoreCase("External") || token == "1");
         }
 
         ++pasted;

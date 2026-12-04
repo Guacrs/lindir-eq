@@ -15,7 +15,9 @@ namespace lindir
 // A short peak hold turns that into a level. Above threshold the signed range
 // is applied; below it the added gain returns to zero. Attack and release are
 // the time constants of that gain, so the band coefficients follow a continuous
-// curve. Other shapes leave the gain alone. Sidechain input is a later stage.
+// curve. Other shapes leave the gain alone. An external trigger listens to the
+// sidechain instead of the band input. Either way the detector is the band's
+// own frequency region.
 class DynamicGain
 {
 public:
@@ -25,6 +27,8 @@ public:
     void setBand(int index, const DynamicTarget& target) noexcept;
 
     // Added gain in dB for this sample. inputL/inputR are the band input.
+    // sideL/sideR are the sidechain for this sample; sideChannels is 0 when
+    // that bus is not connected.
     float tick(int index,
                float inputL,
                float inputR,
@@ -32,12 +36,16 @@ public:
                EqType type,
                StereoPlacement placement,
                float frequencyHz,
-               float q) noexcept;
+               float q,
+               float sideL,
+               float sideR,
+               int sideChannels) noexcept;
 
 private:
     struct Band
     {
         bool enabled = false;
+        bool external = false;
         float thresholdDb = dynamicThresholdDefaultDb;
         float rangeDb = dynamicRangeDefaultDb;
         float attackMs = dynamicAttackDefaultMs;
@@ -47,6 +55,7 @@ private:
         float gainDb = 0.0f;
         float peak = 0.0f;
         int heardPlacement = -1;
+        int heardExternal = -1;
         EqType detectorType = EqType::count;
         float detectorHz = -1.0f;
         float detectorQ = -1.0f;

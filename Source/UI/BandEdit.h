@@ -81,6 +81,15 @@ inline void setBandDynamics(PluginState& state, int index, bool enabled, float t
         *parameter = releaseMs;
 }
 
+inline void setBandTrigger(PluginState& state, int index, bool external)
+{
+    if (index < 0 || index >= maxBands)
+        return;
+
+    if (auto* parameter = detail::choiceParameter(state, ParameterIDs::bandId(index, ParameterIDs::trigger)))
+        *parameter = external ? 1 : 0;
+}
+
 inline void applyDraft(PluginState& state, int index, const BandDraft& draft)
 {
     if (index < 0 || index >= maxBands)
@@ -114,6 +123,7 @@ inline void applyDraft(PluginState& state, int index, const BandDraft& draft)
                     dynamicRangeDefaultDb,
                     dynamicAttackDefaultMs,
                     dynamicReleaseDefaultMs);
+    setBandTrigger(state, index, false);
 }
 
 inline void setBandPlacement(PluginState& state, int index, StereoPlacement placement)

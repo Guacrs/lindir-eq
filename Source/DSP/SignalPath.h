@@ -48,9 +48,9 @@ public:
 
     void snapOutputGain() noexcept { gain.snapToTarget(); }
 
-    void process(juce::AudioBuffer<float>& buffer) noexcept
+    void process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr) noexcept
     {
-        bands.process(buffer);
+        bands.process(buffer, sidechain);
 
         if (std::abs(phase - phaseTarget) > 1.0e-6f)
         {

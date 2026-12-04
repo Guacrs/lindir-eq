@@ -80,6 +80,7 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     addAndMakeVisible(typeBox);
     addAndMakeVisible(slopeBox);
     addAndMakeVisible(placementBox);
+    addAndMakeVisible(triggerBox);
     placementBox.onChange = [this]
     {
         if (ignorePlacementChange || band < 0 || onPlacementChanged == nullptr)
@@ -118,6 +119,7 @@ void BandPanel::clearAttachments()
     typeAttachment.reset();
     slopeAttachment.reset();
     placementAttachment.reset();
+    triggerAttachment.reset();
     frequencyAttachment.reset();
     gainAttachment.reset();
     qAttachment.reset();
@@ -130,6 +132,7 @@ void BandPanel::clearAttachments()
     typeBox.clear();
     slopeBox.clear();
     placementBox.clear();
+    triggerBox.clear();
 }
 
 void BandPanel::bind(int index)
@@ -139,6 +142,12 @@ void BandPanel::bind(int index)
     typeBox.addItemList(eqTypeNameList(), 1);
     slopeBox.addItemList(slopeNameList(), 1);
     placementBox.addItemList(stereoPlacementNameList(), 1);
+    juce::StringArray triggers;
+
+    for (int choice = 0; choice < triggerChoiceCount; ++choice)
+        triggers.add(triggerNames[choice]);
+
+    triggerBox.addItemList(triggers, 1);
 
     auto& apvts = processor.getState().apvts;
     typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
@@ -147,6 +156,8 @@ void BandPanel::bind(int index)
         apvts, ParameterIDs::bandId(index, ParameterIDs::slope), slopeBox);
     placementAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::stereo), placementBox);
+    triggerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::trigger), triggerBox);
     frequencyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::frequency), frequencySlider);
     gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
@@ -265,6 +276,7 @@ void BandPanel::refreshFromParameters()
     const bool shaped = dynamicShape(target.type);
     const float alpha = shaped ? 1.0f : 0.45f;
     dynamicButton.setAlpha(alpha);
+    triggerBox.setAlpha(alpha);
     thresholdSlider.setAlpha(alpha);
     rangeSlider.setAlpha(alpha);
     attackSlider.setAlpha(alpha);
@@ -324,7 +336,10 @@ void BandPanel::resized()
     qSlider.setBounds(knobs);
 
     area.removeFromTop(2);
-    dynamicButton.setBounds(area.removeFromTop(22).reduced(0, 1));
+    auto dynamicRow = area.removeFromTop(22);
+    triggerBox.setBounds(dynamicRow.removeFromRight(108).reduced(0, 1));
+    dynamicRow.removeFromRight(4);
+    dynamicButton.setBounds(dynamicRow.reduced(0, 1));
     area.removeFromTop(1);
 
     auto dynamicCaptions = area.removeFromTop(14);

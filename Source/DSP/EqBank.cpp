@@ -176,7 +176,7 @@ void EqBank::snapTargets() noexcept
     }
 }
 
-void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
+void EqBank::process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain) noexcept
 {
     if (! prepared)
         return;
@@ -191,6 +191,18 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
 
     for (int channel = 0; channel < channels; ++channel)
         channelData[channel] = buffer.getWritePointer(channel);
+
+    const float* sideData[2] = { nullptr, nullptr };
+    int sideChannels = 0;
+
+    if (sidechain != nullptr && sidechain->getNumSamples() >= numSamples && sidechain->getNumChannels() > 0)
+    {
+        sideChannels = std::min(2, sidechain->getNumChannels());
+        sideData[0] = sidechain->getReadPointer(0);
+
+        if (sideChannels > 1)
+            sideData[1] = sidechain->getReadPointer(1);
+    }
 
     int soloIndex = -1;
 
@@ -353,6 +365,8 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
                 continue;
 
             const int bandIndex = static_cast<int>(&band - bands);
+            const float sideL = sideData[0] != nullptr ? sideData[0][sample] : 0.0f;
+            const float sideR = sideData[1] != nullptr ? sideData[1][sample] : 0.0f;
             const float added = dynamics.tick(bandIndex,
                                                left,
                                                right,
@@ -360,7 +374,10 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
                                                band.target.type,
                                                band.target.placement,
                                                band.frequency.value,
-                                               band.q.value);
+                                               band.q.value,
+                                               sideL,
+                                               sideR,
+                                               sideChannels);
 
             if (! std::isfinite(band.dynamicDb) || std::abs(added - band.dynamicDb) > 1.0e-6f)
             {

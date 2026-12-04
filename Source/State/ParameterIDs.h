@@ -15,7 +15,9 @@ namespace lindir
 // Stable APVTS ids. Bump the ParameterID version hint when a parameter's
 // meaning changes. Per-band ids are bNN.<field> with NN in 01..24.
 // bNN.stereo is the placement. bNN.dynamics is the dynamic-gain enable.
-// bNN.phase is still unused so a later stage can add it without renumbering.
+// bNN.trigger chooses the detector source: internal band input, or the
+// external sidechain. bNN.phase is still unused so a later stage can add it
+// without renumbering.
 namespace ParameterIDs
 {
 inline constexpr const char* outputGain = "outputGain";
@@ -33,7 +35,9 @@ inline constexpr const char* threshold = "threshold";
 inline constexpr const char* range = "range";
 inline constexpr const char* attack = "attack";
 inline constexpr const char* release = "release";
+inline constexpr const char* trigger = "trigger";
 inline constexpr const char* analyzer = "analyzer";
+inline constexpr const char* sidechainTrace = "sidechainTrace";
 inline constexpr const char* phaseInvert = "phaseInvert";
 inline constexpr const char* gainScale = "gainScale";
 inline constexpr const char* displayRange = "displayRange";
@@ -47,7 +51,10 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 6;
+inline constexpr int stateSchemaVersion = 7;
+
+inline constexpr const char* triggerNames[] = { "Internal", "External" };
+inline constexpr int triggerChoiceCount = 2;
 
 inline constexpr const char* stereoPlacementNames[] = { "Stereo", "Left", "Right", "Mid", "Side" };
 

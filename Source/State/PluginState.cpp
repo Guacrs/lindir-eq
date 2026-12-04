@@ -12,6 +12,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     outputGainDb = apvts.getRawParameterValue(ParameterIDs::outputGain);
     bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
     analyzer = apvts.getRawParameterValue(ParameterIDs::analyzer);
+    sidechainTrace = apvts.getRawParameterValue(ParameterIDs::sidechainTrace);
     phaseInvert = apvts.getRawParameterValue(ParameterIDs::phaseInvert);
     gainScale = apvts.getRawParameterValue(ParameterIDs::gainScale);
     displayRange = apvts.getRawParameterValue(ParameterIDs::displayRange);
@@ -34,6 +35,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
         bands[index].range = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::range));
         bands[index].attack = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::attack));
         bands[index].release = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::release));
+        bands[index].trigger = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::trigger));
     }
 }
 
@@ -63,6 +65,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         "Analyzer",
         analyzerNames,
         static_cast<int>(AnalyzerMode::both)));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::sidechainTrace, 1 },
+        "Sidechain Spectrum",
+        false));
 
     parameters.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { ParameterIDs::phaseInvert, 1 },
@@ -228,6 +235,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             logarithmicMsRange(dynamicReleaseMinMs, dynamicReleaseMaxMs),
             dynamicReleaseDefaultMs,
             juce::AudioParameterFloatAttributes().withLabel("ms")));
+
+        juce::StringArray triggerChoices;
+
+        for (int choice = 0; choice < triggerChoiceCount; ++choice)
+            triggerChoices.add(triggerNames[choice]);
+
+        parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::trigger), 1 },
+            label + "Trigger",
+            triggerChoices,
+            0));
     }
 
     return { parameters.begin(), parameters.end() };
@@ -287,7 +305,15 @@ BandTarget PluginState::bandTarget(int index) const noexcept
     if (band.release != nullptr)
         target.dynamic.releaseMs = band.release->load();
 
+    if (band.trigger != nullptr)
+        target.dynamic.external = juce::roundToInt(band.trigger->load()) >= 1;
+
     return target;
+}
+
+bool PluginState::isSidechainTraceEnabled() const noexcept
+{
+    return sidechainTrace != nullptr && sidechainTrace->load() >= 0.5f;
 }
 
 AnalyzerMode PluginState::getAnalyzerMode() const noexcept
@@ -359,15 +385,16 @@ void PluginState::replaceState(const juce::ValueTree& state)
 {
     apvts.replaceState(state);
 
-    // A v0.4 session has no dynamic children. Parameters missing from the
-    // tree go back to their defaults so a later save does not keep stale
-    // values from the instance that loaded it.
+    // A session from before a parameter existed has no child for it.
+    // Missing parameters go back to their defaults so a later save does not
+    // keep stale values from the instance that loaded the session.
     const char* fields[] = {
         ParameterIDs::dynamics,
         ParameterIDs::threshold,
         ParameterIDs::range,
         ParameterIDs::attack,
-        ParameterIDs::release
+        ParameterIDs::release,
+        ParameterIDs::trigger
     };
 
     for (int index = 0; index < maxBands; ++index)
@@ -386,6 +413,17 @@ void PluginState::replaceState(const juce::ValueTree& state)
                 if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
                     parameter->setValueNotifyingHost(fallback);
             }
+        }
+    }
+
+    if (! state.getChildWithProperty("id", ParameterIDs::sidechainTrace).isValid())
+    {
+        if (auto* parameter = apvts.getParameter(ParameterIDs::sidechainTrace))
+        {
+            const float fallback = parameter->getDefaultValue();
+
+            if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
+                parameter->setValueNotifyingHost(fallback);
         }
     }
 }

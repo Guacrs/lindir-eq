@@ -53,6 +53,7 @@ void DynamicGain::reset() noexcept
         band.gainDb = 0.0f;
         band.peak = 0.0f;
         band.heardPlacement = -1;
+        band.heardExternal = -1;
         band.detectorType = EqType::count;
         band.detectorHz = -1.0f;
         band.detectorQ = -1.0f;
@@ -69,6 +70,7 @@ void DynamicGain::setBand(int index, const DynamicTarget& target) noexcept
 
     auto& band = bands[index];
     band.enabled = target.enabled;
+    band.external = target.external;
     band.thresholdDb = std::max(dynamicThresholdMinDb, std::min(dynamicThresholdMaxDb, target.thresholdDb));
     band.rangeDb = std::max(dynamicRangeMinDb, std::min(dynamicRangeMaxDb, target.rangeDb));
 
@@ -212,7 +214,10 @@ float DynamicGain::tick(int index,
                         EqType type,
                         StereoPlacement placement,
                         float frequencyHz,
-                        float q) noexcept
+                        float q,
+                        float sideL,
+                        float sideR,
+                        int sideChannels) noexcept
 {
     if (index < 0 || index >= maxBands)
         return 0.0f;
@@ -239,46 +244,68 @@ float DynamicGain::tick(int index,
         return 0.0f;
 
     const int placementIndex = static_cast<int>(placement);
+    const int externalFlag = band.external ? 1 : 0;
 
-    if (band.heardPlacement != placementIndex)
+    if (band.heardPlacement != placementIndex || band.heardExternal != externalFlag)
     {
         band.heardPlacement = placementIndex;
+        band.heardExternal = externalFlag;
         clearDetector(band);
+    }
+
+    float heardL = inputL;
+    float heardR = inputR;
+    int heardChannels = channels;
+
+    if (band.external)
+    {
+        if (sideChannels <= 0)
+        {
+            heardL = 0.0f;
+            heardR = 0.0f;
+            heardChannels = 1;
+        }
+        else
+        {
+            heardL = sideL;
+            heardR = sideR;
+            heardChannels = sideChannels;
+        }
     }
 
     rebuildDetector(band, type, frequencyHz, q);
 
-    float sources[2] = { inputL, inputR };
+    float sources[2] = { heardL, heardR };
     int sourceChannels[2] = { 0, 1 };
     int sourceCount = 1;
 
-    if (channels < 2 || placement == StereoPlacement::left)
+    if (heardChannels < 2 || placement == StereoPlacement::left)
     {
-        sources[0] = inputL;
+        sources[0] = heardL;
         sourceChannels[0] = 0;
     }
     else if (placement == StereoPlacement::right)
     {
-        sources[0] = inputR;
+        sources[0] = heardR;
         sourceChannels[0] = 0;
     }
     else if (placement == StereoPlacement::mid)
     {
-        sources[0] = 0.5f * (inputL + inputR);
+        sources[0] = 0.5f * (heardL + heardR);
         sourceChannels[0] = 0;
     }
     else if (placement == StereoPlacement::side)
     {
-        sources[0] = 0.5f * (inputL - inputR);
+        sources[0] = 0.5f * (heardL - heardR);
         sourceChannels[0] = 0;
     }
     else
     {
-        sources[0] = inputL;
-        sources[1] = inputR;
+        sources[0] = heardL;
+        sources[1] = heardR;
         sourceChannels[0] = 0;
         sourceChannels[1] = 1;
-        sourceCount = std::max(1, std::min(2, channels));
+        sourceCount = std::max(1, std::min(2, heardChannels));
     }
 
     float loudest = 0.0f;

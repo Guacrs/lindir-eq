@@ -10,6 +10,7 @@ namespace lindir
 LindirEQAudioProcessor::LindirEQAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
+                         .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this)
 {
@@ -40,7 +41,26 @@ bool LindirEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
         return false;
 
     const auto& output = layouts.getMainOutputChannelSet();
-    return output == juce::AudioChannelSet::mono() || output == juce::AudioChannelSet::stereo();
+
+    if (output != juce::AudioChannelSet::mono() && output != juce::AudioChannelSet::stereo())
+        return false;
+
+    if (layouts.inputBuses.size() <= 1)
+        return true;
+
+    const auto& sidechain = layouts.getChannelSet(true, 1);
+    return sidechain.isDisabled()
+        || sidechain == juce::AudioChannelSet::mono()
+        || sidechain == juce::AudioChannelSet::stereo();
+}
+
+bool LindirEQAudioProcessor::isSidechainConnected() const noexcept
+{
+    if (getBusCount(true) < 2)
+        return false;
+
+    const auto* bus = getBus(true, 1);
+    return bus != nullptr && bus->isEnabled() && bus->getNumberOfChannels() > 0;
 }
 
 void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -49,9 +69,25 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     juce::ScopedNoDenormals noDenormals;
 
     const int numSamples = buffer.getNumSamples();
+    auto main = getBusBuffer(buffer, true, 0);
+    auto output = getBusBuffer(buffer, false, 0);
 
-    for (int channel = getTotalNumInputChannels(); channel < getTotalNumOutputChannels(); ++channel)
-        buffer.clear(channel, 0, numSamples);
+    for (int channel = main.getNumChannels(); channel < output.getNumChannels(); ++channel)
+        output.clear(channel, 0, numSamples);
+
+    juce::AudioBuffer<float> sidechain;
+    const bool sidechainOn = isSidechainConnected();
+
+    if (sidechainOn)
+    {
+        const int offset = getChannelIndexInProcessBlockBuffer(true, 1, 0);
+        const int count = getChannelCountOfBus(true, 1);
+
+        if (offset >= 0 && count > 0 && buffer.getNumChannels() >= offset + count)
+            sidechain = getBusBuffer(buffer, true, 1);
+    }
+
+    const juce::AudioBuffer<float>* sidechainBuffer = sidechain.getNumChannels() > 0 ? &sidechain : nullptr;
 
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
@@ -66,18 +102,23 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         signalPath.snapOutputGain();
 
         if (capture)
-            spectrum.pushDry(buffer);
+            spectrum.pushDry(main);
 
         return;
     }
 
     if (capture)
-        spectrum.pushPre(buffer);
+    {
+        spectrum.pushPre(main);
 
-    signalPath.process(buffer);
+        if (sidechainBuffer != nullptr)
+            spectrum.pushSidechain(*sidechainBuffer);
+    }
+
+    signalPath.process(main, sidechainBuffer);
 
     if (capture)
-        spectrum.pushPost(buffer);
+        spectrum.pushPost(main);
 }
 
 void LindirEQAudioProcessor::reset()

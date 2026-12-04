@@ -45,6 +45,8 @@ public:
 
     juce::AudioProcessorParameter* getBypassParameter() const override;
 
+    bool isSidechainConnected() const noexcept;
+
     PluginState& getState() noexcept { return state; }
     const PluginState& getState() const noexcept { return state; }
     SpectrumTap& getSpectrum() noexcept { return spectrum; }
