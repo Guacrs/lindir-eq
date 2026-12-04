@@ -1,0 +1,100 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "EqDesign.h"
+
+#include <juce_audio_basics/juce_audio_basics.h>
+
+namespace lindir
+{
+
+// Series bank of up to 24 bands. Continuous parameters are smoothed in the
+// audio thread and the SVF coefficients are rebuilt from those smoothed
+// values, so automation never interpolates through an unstable coefficient set.
+class EqBank
+{
+public:
+    void prepare(double sampleRate, int samplesPerBlock);
+    void reset() noexcept;
+    void setTarget(int index, const BandTarget& target) noexcept;
+    void snapTargets() noexcept;
+    void process(juce::AudioBuffer<float>& buffer) noexcept;
+
+private:
+    static constexpr int maxChannels = 2;
+    static constexpr double smoothSeconds = 0.01;
+
+    struct Smoother
+    {
+        float value = 0.0f;
+        float target = 0.0f;
+        float coefficient = 1.0f;
+        bool moving = false;
+
+        void setCoefficient(float newCoefficient) noexcept { coefficient = newCoefficient; }
+
+        void assign(float newTarget) noexcept
+        {
+            const float scale = 1.0f + std::abs(newTarget);
+
+            if (std::abs(newTarget - target) > 1.0e-6f * scale)
+            {
+                target = newTarget;
+                moving = true;
+            }
+        }
+
+        void snap() noexcept
+        {
+            value = target;
+            moving = false;
+        }
+
+        float next() noexcept
+        {
+            if (! moving)
+                return value;
+
+            const float delta = target - value;
+            const float scale = 1.0f + std::abs(target);
+
+            if (std::abs(delta) < 1.0e-5f * scale)
+            {
+                value = target;
+                moving = false;
+                return value;
+            }
+
+            value += delta * coefficient;
+            return value;
+        }
+    };
+
+    struct Band
+    {
+        BandTarget target;
+        Smoother frequency;
+        Smoother gain;
+        Smoother q;
+        Smoother mix;
+        DesignedBand designed;
+        float svf1[maxChannels][maxSvfSections] {};
+        float svf2[maxChannels][maxSvfSections] {};
+        float pole[maxChannels][maxPoleSections] {};
+        bool transparent = true;
+        bool designDirty = true;
+        bool stateSilent = true;
+
+        void clearState() noexcept;
+        void redesign(double sampleRate) noexcept;
+        float processSample(float input, int channel) noexcept;
+    };
+
+    Band bands[maxBands];
+    double sampleRate = 48000.0;
+    bool prepared = false;
+};
+
+} // namespace lindir

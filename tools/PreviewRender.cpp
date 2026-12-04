@@ -1,10 +1,14 @@
 // Copyright (c) 2026 Guacrs
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "State/ParameterIDs.h"
+
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <cmath>
 #include <iostream>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -25,6 +29,35 @@ int fail(const juce::String& message)
     return 1;
 }
 
+bool knownEqType(const juce::String& name)
+{
+    const juce::String trimmed = name.trim();
+
+    for (int index = 0; index < static_cast<int>(lindir::EqType::count); ++index)
+    {
+        if (trimmed.equalsIgnoreCase(lindir::eqTypeNames[index])
+            || trimmed.equalsIgnoreCase(juce::String(lindir::eqTypeNames[index]).removeCharacters(" ")))
+            return true;
+    }
+
+    const char* aliases[] = { "lowcut", "highcut", "lowshelf", "highshelf", "bandpass" };
+
+    for (const char* alias : aliases)
+        if (trimmed.equalsIgnoreCase(alias))
+            return true;
+
+    return false;
+}
+
+bool knownSlope(int slopeDb)
+{
+    for (const int slope : lindir::slopeDbPerOctave)
+        if (slope == slopeDb)
+            return true;
+
+    return false;
+}
+
 juce::String safeFileName(const juce::String& name)
 {
     juce::String safe;
@@ -43,13 +76,34 @@ juce::String safeFileName(const juce::String& name)
     return safe;
 }
 
+struct PreviewBand
+{
+    int index = 1;
+    bool enabled = true;
+    juce::String type { "Bell" };
+    float frequencyHz = 1000.0f;
+    float gainDb = 0.0f;
+    float q = 1.0f;
+    int slopeDb = 12;
+};
+
+struct ResponseCheck
+{
+    float frequencyHz = 1000.0f;
+    float minDb = 0.0f;
+    float maxDb = 0.0f;
+    bool hasMin = false;
+    bool hasMax = false;
+};
+
 struct Preset
 {
     juce::String name;
     juce::String fileName;
     float outputGainDb = 0.0f;
     bool bypass = false;
-    int bandCount = 0;
+    juce::Array<PreviewBand> bands;
+    juce::Array<ResponseCheck> responseChecks;
 };
 
 struct PreviewConfig
@@ -90,7 +144,64 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
         const auto* bands = item.getProperty("bands", juce::var()).getArray();
 
         if (bands != nullptr)
-            preset.bandCount = bands->size();
+        {
+            int position = 1;
+
+            for (const auto& bandVar : *bands)
+            {
+                PreviewBand band;
+                band.index = static_cast<int>(bandVar.getProperty("band", position));
+                band.enabled = static_cast<bool>(bandVar.getProperty("enabled", true));
+                band.type = bandVar.getProperty("type", "Bell").toString();
+                band.frequencyHz = static_cast<float>(static_cast<double>(bandVar.getProperty("frequencyHz", 1000.0)));
+                band.gainDb = static_cast<float>(static_cast<double>(bandVar.getProperty("gainDb", 0.0)));
+                band.q = static_cast<float>(static_cast<double>(bandVar.getProperty("q", 1.0)));
+                band.slopeDb = static_cast<int>(bandVar.getProperty("slopeDb", bandVar.getProperty("slope", 12)));
+
+                if (band.index < 1 || band.index > lindir::maxBands)
+                    return fail(preset.name + " uses a band index outside 1.." + juce::String(lindir::maxBands));
+
+                if (! knownEqType(band.type))
+                    return fail(preset.name + " has an unknown band type \"" + band.type + "\"");
+
+                if (! knownSlope(band.slopeDb))
+                    return fail(preset.name + " has a slope outside 6, 12, 18, 24, 30, 36, 48, 72, 96 dB/oct");
+
+                preset.bands.add(band);
+                ++position;
+            }
+        }
+
+        const auto* checks = item.getProperty("responseChecks", juce::var()).getArray();
+
+        if (checks != nullptr)
+        {
+            for (const auto& checkVar : *checks)
+            {
+                ResponseCheck check;
+                check.frequencyHz = static_cast<float>(static_cast<double>(checkVar.getProperty("frequencyHz", 0.0)));
+
+                if (auto* object = checkVar.getDynamicObject())
+                {
+                    if (object->hasProperty("minDb"))
+                    {
+                        check.hasMin = true;
+                        check.minDb = static_cast<float>(static_cast<double>(object->getProperty("minDb")));
+                    }
+
+                    if (object->hasProperty("maxDb"))
+                    {
+                        check.hasMax = true;
+                        check.maxDb = static_cast<float>(static_cast<double>(object->getProperty("maxDb")));
+                    }
+                }
+
+                if (check.frequencyHz < 10.0f || (! check.hasMin && ! check.hasMax))
+                    return fail(preset.name + " has a response check without a frequency and a limit");
+
+                preset.responseChecks.add(check);
+            }
+        }
 
         if (preset.fileName.isEmpty())
             return fail("A preset is missing a usable name");
@@ -418,20 +529,346 @@ int checkLevel(const Preset& preset,
         return fail(preset.fileName + " clipped");
 
     const double measuredDb = 20.0 * std::log10(renderedLevel / sourceLevel);
+    const bool shaped = ! preset.bands.isEmpty();
     const double expectedDb = preset.bypass ? 0.0 : static_cast<double>(preset.outputGainDb);
     const double errorDb = std::abs(measuredDb - expectedDb);
 
     report << preset.fileName << ".wav"
            << "  outputGainDb=" << juce::String(preset.outputGainDb, 1)
            << "  bypass=" << (preset.bypass ? "on" : "off")
-           << "  measured=" << juce::String(measuredDb, 2) << " dB"
-           << "  expected=" << juce::String(expectedDb, 2) << " dB\n";
+           << "  bands=" << preset.bands.size()
+           << "  measured=" << juce::String(measuredDb, 2) << " dB";
 
-    logLine("  " + preset.fileName + ".wav measured " + juce::String(measuredDb, 2)
-            + " dB, expected " + juce::String(expectedDb, 2) + " dB");
+    if (shaped)
+        report << "  level check=finite, not silent, not clipped\n";
+    else
+        report << "  expected=" << juce::String(expectedDb, 2) << " dB\n";
 
-    if (errorDb > levelToleranceDb)
+    logLine("  " + preset.fileName + ".wav measured " + juce::String(measuredDb, 2) + " dB"
+            + (shaped ? " (shaped curve)" : ", expected " + juce::String(expectedDb, 2) + " dB"));
+
+    if (! shaped && errorDb > levelToleranceDb)
         return fail(preset.fileName + " level is outside " + juce::String(levelToleranceDb, 1) + " dB");
+
+    return 0;
+}
+
+int confirmPlain(juce::AudioProcessorParameter& parameter,
+                 const juce::String& name,
+                 float requested,
+                 float tolerance,
+                 bool logValues)
+{
+    const float readBack = parameter.getCurrentValueAsText().getFloatValue();
+
+    if (logValues)
+        logLine("  " + name + " reads " + parameter.getCurrentValueAsText()
+                + " (requested " + juce::String(requested, 4) + ")");
+
+    if (std::abs(readBack - requested) > tolerance)
+        return fail(name + " did not take the requested value");
+
+    return 0;
+}
+
+int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool logValues)
+{
+    const juce::String label = "Band " + juce::String(band.index) + " ";
+    auto* enabled = findParameter(instance, label + "Enabled");
+    auto* type = findParameter(instance, label + "Type");
+    auto* frequency = findParameter(instance, label + "Frequency");
+    auto* gain = findParameter(instance, label + "Gain");
+    auto* q = findParameter(instance, label + "Q");
+    auto* slope = findParameter(instance, label + "Slope");
+
+    if (enabled == nullptr || type == nullptr || frequency == nullptr
+        || gain == nullptr || q == nullptr || slope == nullptr)
+        return fail("Hosted Audio Unit is missing parameters for band " + juce::String(band.index));
+
+    enabled->setValueNotifyingHost(band.enabled ? 1.0f : 0.0f);
+
+    if ((enabled->getValue() >= 0.5f) != band.enabled)
+        return fail(label + "Enabled did not take the requested value");
+
+    const int typeIndex = lindir::eqTypeIndex(band.type);
+    type->setValueNotifyingHost(lindir::normalisedIndex(typeIndex, static_cast<int>(lindir::EqType::count)));
+    const juce::String typeText = type->getCurrentValueAsText();
+
+    if (! typeText.equalsIgnoreCase(lindir::eqTypeNames[typeIndex]))
+        return fail(label + "Type reads \"" + typeText + "\"");
+
+    if (logValues)
+        logLine("  " + label + "Type reads " + typeText);
+
+    const int slopeIndex = lindir::slopeIndexForDb(band.slopeDb);
+    slope->setValueNotifyingHost(lindir::normalisedIndex(slopeIndex, lindir::slopeChoiceCount));
+    const juce::String slopeText = slope->getCurrentValueAsText();
+    const juce::String slopeExpected = juce::String(lindir::slopeDbForIndex(slopeIndex)) + " dB/oct";
+
+    if (! slopeText.equalsIgnoreCase(slopeExpected))
+        return fail(label + "Slope reads \"" + slopeText + "\"");
+
+    if (logValues)
+        logLine("  " + label + "Slope reads " + slopeText);
+
+    frequency->setValueNotifyingHost(lindir::normalisedLog(band.frequencyHz,
+                                                           lindir::minimumFrequencyHz,
+                                                           lindir::maximumFrequencyHz));
+    gain->setValueNotifyingHost(lindir::normalisedLinear(band.gainDb,
+                                                         lindir::minimumGainDb,
+                                                         lindir::maximumGainDb));
+    q->setValueNotifyingHost(lindir::normalisedLog(band.q, lindir::minimumQ, lindir::maximumQ));
+
+    const float frequencyTolerance = std::max(1.0f, std::abs(band.frequencyHz) * 0.01f);
+    const float qTolerance = std::max(0.02f, std::abs(band.q) * 0.02f);
+
+    if (const int status = confirmPlain(*frequency, label + "Frequency", band.frequencyHz, frequencyTolerance, logValues))
+        return status;
+
+    if (const int status = confirmPlain(*gain, label + "Gain", band.gainDb, 0.05f, logValues))
+        return status;
+
+    if (const int status = confirmPlain(*q, label + "Q", band.q, qTolerance, logValues))
+        return status;
+
+    return 0;
+}
+
+float measureToneDb(juce::AudioPluginInstance& instance,
+                    double frequency,
+                    double sampleRate,
+                    int blockSize,
+                    juce::String& error)
+{
+    constexpr float amplitude = 0.05f;
+    constexpr int settleSamples = 12000;
+    constexpr int captureSamples = 4800;
+    const int total = settleSamples + captureSamples;
+    const double step = juce::MathConstants<double>::twoPi * frequency / sampleRate;
+    juce::AudioBuffer<float> block(2, blockSize);
+    juce::MidiBuffer midi;
+    double phase = 0.0;
+    double energy = 0.0;
+    int captured = 0;
+    int done = 0;
+
+    while (done < total)
+    {
+        const int count = std::min(blockSize, total - done);
+
+        for (int sample = 0; sample < count; ++sample)
+        {
+            const float value = amplitude * static_cast<float>(std::sin(phase));
+            phase += step;
+            block.setSample(0, sample, value);
+            block.setSample(1, sample, value);
+        }
+
+        juce::AudioBuffer<float> slice(block.getArrayOfWritePointers(), block.getNumChannels(), count);
+        instance.processBlock(slice, midi);
+
+        for (int sample = 0; sample < count; ++sample)
+        {
+            if (done + sample < settleSamples)
+                continue;
+
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                const float value = slice.getSample(channel, sample);
+
+                if (! std::isfinite(value))
+                {
+                    error = "non-finite sample while measuring " + juce::String(frequency, 1) + " Hz";
+                    return -200.0f;
+                }
+
+                const double sampleValue = static_cast<double>(value);
+                energy += sampleValue * sampleValue;
+            }
+
+            ++captured;
+        }
+
+        done += count;
+    }
+
+    if (captured <= 0)
+    {
+        error = "frequency response measurement captured no samples";
+        return -200.0f;
+    }
+
+    const double rms = std::sqrt(energy / static_cast<double>(captured * 2));
+    const double inputRms = static_cast<double>(amplitude) / std::sqrt(2.0);
+
+    if (rms < 1.0e-10 || inputRms <= 0.0)
+        return -200.0f;
+
+    return static_cast<float>(20.0 * std::log10(rms / inputRms));
+}
+
+int writeResponsePlot(const juce::File& file,
+                      const juce::String& title,
+                      const std::vector<std::pair<float, float>>& points)
+{
+    juce::Image image(juce::Image::RGB, 960, 540, true);
+    juce::Graphics g(image);
+    g.fillAll(juce::Colour(0xff14161c));
+
+    const float left = 72.0f;
+    const float right = 936.0f;
+    const float top = 52.0f;
+    const float bottom = 488.0f;
+    constexpr float minHz = 20.0f;
+    constexpr float maxHz = 20000.0f;
+    constexpr float minDb = -36.0f;
+    constexpr float maxDb = 18.0f;
+
+    auto xForHz = [&] (float hz)
+    {
+        const float clamped = juce::jlimit(minHz, maxHz, hz);
+        const float norm = static_cast<float>(std::log(static_cast<double>(clamped) / minHz)
+                                             / std::log(static_cast<double>(maxHz) / minHz));
+        return left + norm * (right - left);
+    };
+
+    auto yForDb = [&] (float db)
+    {
+        const float clamped = juce::jlimit(minDb, maxDb, db);
+        return bottom - ((clamped - minDb) / (maxDb - minDb)) * (bottom - top);
+    };
+
+    g.setColour(juce::Colour(0xff2a303c));
+    const float gridHz[] = { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f };
+    const float gridDb[] = { -36.0f, -24.0f, -12.0f, 0.0f, 6.0f, 12.0f, 18.0f };
+
+    for (const float hz : gridHz)
+        g.drawVerticalLine(juce::roundToInt(xForHz(hz)), top, bottom);
+
+    for (const float db : gridDb)
+        g.drawHorizontalLine(juce::roundToInt(yForDb(db)), left, right);
+
+    g.setColour(juce::Colour(0xff8d93a3));
+    g.drawHorizontalLine(juce::roundToInt(yForDb(0.0f)), left, right);
+    g.drawRect(juce::Rectangle<float>(left, top, right - left, bottom - top), 1.0f);
+
+        g.setColour(juce::Colour(0xffa7a093));
+        g.setFont(juce::Font(12.0f));
+
+        for (const float hz : gridHz)
+        {
+            const juce::String label = hz >= 1000.0f
+                                           ? juce::String(juce::roundToInt(hz / 1000.0f)) + "k"
+                                           : juce::String(juce::roundToInt(hz));
+
+            g.drawText(label,
+                   juce::Rectangle<float>(xForHz(hz) - 24.0f, bottom + 4.0f, 48.0f, 16.0f),
+                   juce::Justification::centred,
+                   false);
+    }
+
+    for (const float db : gridDb)
+    {
+        g.drawText(juce::String(juce::roundToInt(db)),
+                   juce::Rectangle<float>(4.0f, yForDb(db) - 8.0f, left - 10.0f, 16.0f),
+                   juce::Justification::centredRight,
+                   false);
+    }
+
+    g.setColour(juce::Colour(0xfff3efe6));
+    g.setFont(juce::Font(18.0f));
+    g.drawText(title, juce::Rectangle<float>(left, 12.0f, right - left, 28.0f), juce::Justification::centredLeft, false);
+    g.setFont(juce::Font(12.0f));
+    g.setColour(juce::Colour(0xffa7a093));
+    g.drawText("Hz", juce::Rectangle<float>(right - 40.0f, bottom + 4.0f, 40.0f, 16.0f), juce::Justification::centredRight, false);
+    g.drawText("dB", juce::Rectangle<float>(8.0f, 16.0f, 40.0f, 16.0f), juce::Justification::centredLeft, false);
+
+    if (points.size() >= 2u)
+    {
+        juce::Path curve;
+
+        for (std::size_t index = 0; index < points.size(); ++index)
+        {
+            const float x = xForHz(points[index].first);
+            const float y = yForDb(points[index].second);
+
+            if (index == 0)
+                curve.startNewSubPath(x, y);
+            else
+                curve.lineTo(x, y);
+        }
+
+        g.setColour(juce::Colour(0xffd08a3e));
+        g.strokePath(curve, juce::PathStrokeType(2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    file.deleteFile();
+    juce::FileOutputStream stream(file);
+
+    if (stream.failedToOpen())
+        return fail("Could not open " + file.getFullPathName());
+
+    juce::PNGImageFormat png;
+
+    if (! png.writeImageToStream(image, stream))
+        return fail("Could not write " + file.getFullPathName());
+
+    return 0;
+}
+
+int renderFrequencyResponse(juce::AudioPluginInstance& instance,
+                            const Preset& preset,
+                            const juce::File& pngFile,
+                            double sampleRate,
+                            int blockSize,
+                            juce::String& report)
+{
+    constexpr int pointCount = 64;
+    constexpr double startHz = 20.0;
+    constexpr double endHz = 20000.0;
+    std::vector<std::pair<float, float>> points;
+    points.reserve(static_cast<std::size_t>(pointCount));
+
+    for (int index = 0; index < pointCount; ++index)
+    {
+        const double hz = startHz * std::pow(endHz / startHz, static_cast<double>(index) / static_cast<double>(pointCount - 1));
+        juce::String error;
+        const float measured = measureToneDb(instance, hz, sampleRate, blockSize, error);
+
+        if (error.isNotEmpty())
+            return fail(preset.fileName + ": " + error);
+
+        points.emplace_back(static_cast<float>(hz), measured);
+    }
+
+    if (const int status = writeResponsePlot(pngFile, preset.name, points))
+        return status;
+
+    report << preset.fileName << ".png\n";
+
+    for (const auto& check : preset.responseChecks)
+    {
+        juce::String error;
+        const float measured = measureToneDb(instance,
+                                              static_cast<double>(check.frequencyHz),
+                                              sampleRate,
+                                              blockSize,
+                                              error);
+
+        if (error.isNotEmpty())
+            return fail(preset.fileName + ": " + error);
+
+        report << "  " << juce::String(check.frequencyHz, 1) << " Hz -> " << juce::String(measured, 2) << " dB\n";
+        logLine("  response " + juce::String(check.frequencyHz, 1) + " Hz = " + juce::String(measured, 2) + " dB");
+
+        if (check.hasMin && measured < check.minDb)
+            return fail(preset.fileName + " at " + juce::String(check.frequencyHz, 1)
+                        + " Hz is " + juce::String(measured, 2) + " dB, below " + juce::String(check.minDb, 2));
+
+        if (check.hasMax && measured > check.maxDb)
+            return fail(preset.fileName + " at " + juce::String(check.frequencyHz, 1)
+                        + " Hz is " + juce::String(measured, 2) + " dB, above " + juce::String(check.maxDb, 2));
+    }
 
     return 0;
 }
@@ -574,9 +1011,21 @@ int main(int argc, char* argv[])
     {
         logLine("Rendering " + preset.fileName + ".wav");
 
-        if (preset.bandCount > 0)
-            logLine("  bands listed (" + juce::String(preset.bandCount)
-                    + ") are not applied yet; this stage sets output gain and bypass only");
+        for (int index = 0; index < lindir::maxBands; ++index)
+        {
+            PreviewBand cleared;
+            cleared.index = index + 1;
+            cleared.enabled = false;
+
+            if (const int bandStatus = setBand(*instance, cleared, false))
+                return bandStatus;
+        }
+
+        for (const auto& band : preset.bands)
+        {
+            if (const int bandStatus = setBand(*instance, band, true))
+                return bandStatus;
+        }
 
         if (const int gainStatus = setOutputGain(*instance, preset.outputGainDb))
             return gainStatus;
@@ -584,7 +1033,18 @@ int main(int argc, char* argv[])
         if (const int bypassStatus = setBypass(*instance, preset.bypass))
             return bypassStatus;
 
-        // prepareToPlay reads the parameters and snaps the output-gain ramp.
+        // prepareToPlay reads the parameters and snaps smoothers.
+        instance->prepareToPlay(config.sampleRate, config.blockSize);
+
+        if (const int responseStatus = renderFrequencyResponse(*instance,
+                                                                preset,
+                                                                outputDir.getChildFile(preset.fileName + ".png"),
+                                                                config.sampleRate,
+                                                                config.blockSize,
+                                                                report))
+            return responseStatus;
+
+        instance->reset();
         instance->prepareToPlay(config.sampleRate, config.blockSize);
 
         juce::AudioBuffer<float> rendered;

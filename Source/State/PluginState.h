@@ -21,6 +21,7 @@ public:
 
     float getOutputGainDb() const noexcept;
     bool isBypassed() const noexcept;
+    BandTarget bandTarget(int index) const noexcept;
 
     juce::ValueTree copyState();
     void replaceState(const juce::ValueTree& state);
@@ -28,8 +29,19 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
+    struct BandParameters
+    {
+        std::atomic<float>* enabled = nullptr;
+        std::atomic<float>* type = nullptr;
+        std::atomic<float>* frequency = nullptr;
+        std::atomic<float>* gain = nullptr;
+        std::atomic<float>* q = nullptr;
+        std::atomic<float>* slope = nullptr;
+    };
+
     std::atomic<float>* outputGainDb = nullptr;
     std::atomic<float>* bypass = nullptr;
+    BandParameters bands[maxBands] {};
 };
 
 } // namespace lindir

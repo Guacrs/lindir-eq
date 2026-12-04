@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirEQ
-    VERSION 0.1.1
+    VERSION 0.2.0
     DESCRIPTION "Lindir EQ"
     LANGUAGES C CXX)
 
@@ -33,6 +33,7 @@ FetchContent_MakeAvailable(Catch2)
 
 add_library(LindirEQCore STATIC
     Source/DSP/OutputGain.cpp
+    Source/DSP/EqBank.cpp
     Source/State/PluginState.cpp
     Source/PluginProcessor.cpp
     Source/UI/PluginEditor.cpp)
@@ -106,6 +107,7 @@ if(APPLE)
         NEEDS_CURL FALSE)
 
     target_sources(LindirPreview PRIVATE tools/PreviewRender.cpp)
+    target_include_directories(LindirPreview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 
     target_compile_definitions(LindirPreview
         PRIVATE
@@ -123,7 +125,7 @@ else()
     message(STATUS "Lindir EQ Audio Unit is built on macOS only. Configuring the unit tests.")
 endif()
 
-add_executable(LindirEQTests tests/PluginTests.cpp)
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE

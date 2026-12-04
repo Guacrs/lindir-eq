@@ -3,34 +3,48 @@
 
 #pragma once
 
+#include "EqBank.h"
 #include "OutputGain.h"
 
 namespace lindir
 {
 
-// Realtime render path. Stage 1 is output gain only. Per-band filters
-// (bell, shelf, cut, notch, tilt, band-pass), phase modes, dynamic EQ,
-// and auto gain should be inserted here, ahead of OutputGain.
+// Realtime render path. Bands run in series, then the output trim.
+// Phase modes, dynamic EQ, and auto gain belong ahead of OutputGain.
 class SignalPath
 {
 public:
     void prepare(double sampleRate, int samplesPerBlock, float outputGainDb)
     {
+        bands.prepare(sampleRate, samplesPerBlock);
         gain.setGainDecibels(outputGainDb);
         gain.prepare(sampleRate, samplesPerBlock);
     }
 
-    void reset() noexcept { gain.reset(); }
+    void reset() noexcept
+    {
+        bands.reset();
+        gain.reset();
+    }
+
+    void setBandTarget(int index, const BandTarget& target) noexcept { bands.setTarget(index, target); }
+
+    void snapBands() noexcept { bands.snapTargets(); }
 
     void setOutputGainDecibels(float gainDb) noexcept { gain.setGainDecibels(gainDb); }
 
     void snapOutputGain() noexcept { gain.snapToTarget(); }
 
-    void process(juce::AudioBuffer<float>& buffer) noexcept { gain.process(buffer); }
+    void process(juce::AudioBuffer<float>& buffer) noexcept
+    {
+        bands.process(buffer);
+        gain.process(buffer);
+    }
 
     const OutputGain& outputGainStage() const noexcept { return gain; }
 
 private:
+    EqBank bands;
     OutputGain gain;
 };
 

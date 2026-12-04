@@ -127,6 +127,12 @@ jobs:
           codesign --force --sign - "${PREVIEW}"
           mkdir -p dist/audio-previews
           "${PREVIEW}" "${COMPONENT}" previews/presets.json dist/audio-previews
+          png_count=$(find dist/audio-previews -name '*.png' | wc -l | tr -d ' ')
+          if [[ "${png_count}" -ne 10 ]]; then
+            echo "Expected 10 frequency-response PNGs, found ${png_count}"
+            find dist/audio-previews -print
+            exit 1
+          fi
           ditto -c -k --keepParent dist/audio-previews dist/LindirEQ-audio-previews.zip
           unzip -l dist/LindirEQ-audio-previews.zip
 
@@ -181,6 +187,6 @@ jobs:
 
             `LindirEQ-AU.zip` is the plug-in. Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
 
-            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit. Presets are listed in `previews/presets.json` (default, output gain −6 dB, output gain +6 dB, and bypass).
+            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit, plus a frequency-response PNG for each preset. Presets cover output gain, bypass, a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a 3 kHz notch, a tilt, and a five-band mix.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

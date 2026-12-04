@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "PluginProcessor.h"
+#include "UI/PluginEditor.h"
 
 #include <catch2/catch_session.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -193,8 +194,8 @@ TEST_CASE("Placeholder editor constructs")
 
     const std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     REQUIRE(editor != nullptr);
-    REQUIRE(editor->getWidth() == 420);
-    REQUIRE(editor->getHeight() == 280);
+    REQUIRE(editor->getWidth() == lindir::PluginEditor::editorWidth);
+    REQUIRE(editor->getHeight() == lindir::PluginEditor::editorHeight);
 }
 
 TEST_CASE("Reported latency is zero")

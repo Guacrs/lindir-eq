@@ -1,5 +1,5 @@
 {
-  "_comment": "One object per preview. outputGainDb and bypass are applied by LindirPreview. To add a later EQ curve, append an object and a bands array of { \"type\", \"frequencyHz\", \"gainDb\", \"q\" }. Unknown keys are ignored until the renderer learns them. The bypass preview sets gain to +6 dB so a bypass that fails to engage is audible and fails the level check.",
+  "_comment": "One object per preview. outputGainDb and bypass are always applied. bands is optional: each entry is { band (1-24), enabled, type, frequencyHz, gainDb, q, slopeDb }. type is Bell, Low Shelf, High Shelf, Low Cut, High Cut, Notch, Tilt, or Band Pass. slopeDb is 6, 12, 18, 24, 30, 36, 48, 72, or 96. responseChecks fail the render when a sine at frequencyHz falls outside minDb/maxDb. The bypass preview sets gain to +6 dB so a bypass that fails to engage fails the level check. Presets with bands are checked for a finite, non-silent, unclipped render plus the responseChecks, and each preset also writes a frequency-response PNG.",
   "sampleRate": 48000,
   "durationSeconds": 10,
   "blockSize": 480,
@@ -23,6 +23,84 @@
       "name": "bypass",
       "outputGainDb": 6,
       "bypass": true
+    },
+    {
+      "name": "bell-plus-6-1k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Bell", "frequencyHz": 1000, "gainDb": 6, "q": 1, "slopeDb": 12 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 1000, "minDb": 5.4, "maxDb": 6.6 },
+        { "frequencyHz": 200, "minDb": -0.2, "maxDb": 0.9 }
+      ]
+    },
+    {
+      "name": "low-cut-100-24",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Low Cut", "frequencyHz": 100, "gainDb": 0, "q": 0.707, "slopeDb": 24 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 100, "minDb": -3.8, "maxDb": -2.2 },
+        { "frequencyHz": 50, "minDb": -30, "maxDb": -18 },
+        { "frequencyHz": 1000, "minDb": -0.5, "maxDb": 0.5 }
+      ]
+    },
+    {
+      "name": "high-shelf-plus-4-8k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "High Shelf", "frequencyHz": 8000, "gainDb": 4, "q": 0.707, "slopeDb": 12 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 1000, "minDb": -0.4, "maxDb": 0.5 },
+        { "frequencyHz": 8000, "minDb": 1.4, "maxDb": 2.6 },
+        { "frequencyHz": 16000, "minDb": 3.2, "maxDb": 4.6 }
+      ]
+    },
+    {
+      "name": "notch-3k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Notch", "frequencyHz": 3000, "gainDb": 0, "q": 4, "slopeDb": 12 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 3000, "maxDb": -40 },
+        { "frequencyHz": 500, "minDb": -0.5, "maxDb": 0.5 }
+      ]
+    },
+    {
+      "name": "tilt-plus-3-1k",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Tilt", "frequencyHz": 1000, "gainDb": 3, "q": 0.707, "slopeDb": 6 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 80, "minDb": -3.6, "maxDb": -2.2 },
+        { "frequencyHz": 10000, "minDb": 2.2, "maxDb": 3.6 }
+      ]
+    },
+    {
+      "name": "mix",
+      "outputGainDb": 0,
+      "bypass": false,
+      "bands": [
+        { "band": 1, "type": "Low Cut", "frequencyHz": 80, "gainDb": 0, "q": 0.707, "slopeDb": 12 },
+        { "band": 2, "type": "Low Shelf", "frequencyHz": 140, "gainDb": 2, "q": 0.7, "slopeDb": 12 },
+        { "band": 3, "type": "Bell", "frequencyHz": 450, "gainDb": -2, "q": 1.1, "slopeDb": 12 },
+        { "band": 4, "type": "Bell", "frequencyHz": 2500, "gainDb": 2.5, "q": 1.3, "slopeDb": 12 },
+        { "band": 5, "type": "High Shelf", "frequencyHz": 8000, "gainDb": 3, "q": 0.7, "slopeDb": 12 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 30, "minDb": -22, "maxDb": -10 },
+        { "frequencyHz": 2500, "minDb": 1.2, "maxDb": 4.0 }
+      ]
     }
   ]
 }

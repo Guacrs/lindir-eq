@@ -19,6 +19,7 @@ LindirEQAudioProcessor::~LindirEQAudioProcessor() = default;
 
 void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    syncBands(false);
     signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb());
     setLatencySamples(0);
 }
@@ -48,6 +49,7 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         buffer.clear(channel, 0, numSamples);
 
     syncOutputGain(false);
+    syncBands(false);
 
     if (state.isBypassed())
     {
@@ -108,6 +110,7 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
 
     state.replaceState(juce::ValueTree::fromXml(*xml));
     syncOutputGain(true);
+    syncBands(true);
 }
 
 juce::AudioProcessorParameter* LindirEQAudioProcessor::getBypassParameter() const
@@ -121,6 +124,15 @@ void LindirEQAudioProcessor::syncOutputGain(bool snap) noexcept
 
     if (snap)
         signalPath.snapOutputGain();
+}
+
+void LindirEQAudioProcessor::syncBands(bool snap) noexcept
+{
+    for (int index = 0; index < maxBands; ++index)
+        signalPath.setBandTarget(index, state.bandTarget(index));
+
+    if (snap)
+        signalPath.snapBands();
 }
 
 } // namespace lindir

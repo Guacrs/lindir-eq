@@ -49,6 +49,7 @@ public:
 
 private:
     void syncOutputGain(bool snap) noexcept;
+    void syncBands(bool snap) noexcept;
 
     PluginState state;
     SignalPath signalPath;

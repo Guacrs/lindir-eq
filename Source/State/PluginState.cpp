@@ -11,6 +11,16 @@ PluginState::PluginState(juce::AudioProcessor& processor)
 {
     outputGainDb = apvts.getRawParameterValue(ParameterIDs::outputGain);
     bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        bands[index].enabled = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::enabled));
+        bands[index].type = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::type));
+        bands[index].frequency = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::frequency));
+        bands[index].gain = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::gain));
+        bands[index].q = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::q));
+        bands[index].slope = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::slope));
+    }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameterLayout()
@@ -29,7 +39,119 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         "Bypass",
         false));
 
+    const auto frequencyRange = juce::NormalisableRange<float> {
+        minimumFrequencyHz,
+        maximumFrequencyHz,
+        [] (float start, float end, float normalised)
+        {
+            return start * std::pow(end / start, normalised);
+        },
+        [] (float start, float end, float value)
+        {
+            return std::log(value / start) / std::log(end / start);
+        },
+        [] (float start, float end, float value)
+        {
+            return juce::jlimit(start, end, value);
+        }
+    };
+
+    const auto qRange = juce::NormalisableRange<float> {
+        minimumQ,
+        maximumQ,
+        [] (float start, float end, float normalised)
+        {
+            return start * std::pow(end / start, normalised);
+        },
+        [] (float start, float end, float value)
+        {
+            return std::log(value / start) / std::log(end / start);
+        },
+        [] (float start, float end, float value)
+        {
+            return juce::jlimit(start, end, value);
+        }
+    };
+
+    const auto typeNames = eqTypeNameList();
+    const auto slopeNames = slopeNameList();
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        const juce::String label = "Band " + juce::String(index + 1) + " ";
+
+        parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::enabled), 1 },
+            label + "Enabled",
+            false));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::type), 1 },
+            label + "Type",
+            typeNames,
+            static_cast<int>(EqType::bell)));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::frequency), 1 },
+            label + "Frequency",
+            frequencyRange,
+            1000.0f,
+            juce::AudioParameterFloatAttributes().withLabel("Hz")));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::gain), 1 },
+            label + "Gain",
+            juce::NormalisableRange<float> { minimumGainDb, maximumGainDb },
+            0.0f,
+            juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::q), 1 },
+            label + "Q",
+            qRange,
+            1.0f));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::slope), 1 },
+            label + "Slope",
+            slopeNames,
+            slopeIndexForDb(12)));
+    }
+
     return { parameters.begin(), parameters.end() };
+}
+
+BandTarget PluginState::bandTarget(int index) const noexcept
+{
+    BandTarget target;
+
+    if (index < 0 || index >= maxBands)
+        return target;
+
+    const auto& band = bands[index];
+
+    if (band.enabled != nullptr)
+        target.enabled = band.enabled->load() >= 0.5f;
+
+    if (band.type != nullptr)
+    {
+        const int typeIndex = juce::roundToInt(band.type->load());
+        target.type = static_cast<EqType>(juce::jlimit(0, static_cast<int>(EqType::count) - 1, typeIndex));
+    }
+
+    if (band.frequency != nullptr)
+        target.frequencyHz = band.frequency->load();
+
+    if (band.gain != nullptr)
+        target.gainDb = band.gain->load();
+
+    if (band.q != nullptr)
+        target.q = band.q->load();
+
+    if (band.slope != nullptr)
+        target.slopeIndex = juce::jlimit(0, slopeChoiceCount - 1, juce::roundToInt(band.slope->load()));
+
+    return target;
 }
 
 float PluginState::getOutputGainDb() const noexcept

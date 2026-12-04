@@ -1,6 +1,6 @@
 # Lindir EQ
 
-Personal-use parametric EQ Audio Unit for Logic Pro. Stage 1 is the host shell: bypass, smoothed output gain, session save and recall, and a placeholder editor. The source tree is split so later stages can add bands, an analyzer, and dynamic EQ without rearranging the project.
+Personal-use parametric EQ Audio Unit for Logic Pro. Stage 2 is a 24-band minimum-phase EQ: bell, low shelf, high shelf, low cut, high cut, notch, tilt, and band pass, with smoothed controls and a placeholder editor. Session save and recall, bypass, and output gain are still there. Stereo placement, per-band dynamics, and per-band phase mode are reserved parameter ids for later stages and are not in this build.
 
 Manufacturer **Guacrs**. Product name **Lindir EQ**.
 
@@ -18,12 +18,16 @@ auval -v aufx Lndr Guac
 
 ## Layout
 
-- `Source/DSP` renders audio. `SignalPath` is the only place the sample loop should grow. Stage 1 applies `OutputGain`. Later bell, shelf, cut, notch, tilt, and band-pass filters, phase modes, dynamic EQ, and auto gain go in front of that trim.
-- `Source/State` owns the `AudioProcessorValueTreeState` parameters and the session `ValueTree`. Undo, redo, and A/B are swaps of that tree.
-- `Source/UI` is the editor. The stage 1 view is a plain dark panel with one gain knob and a bypass button. An analyzer and draggable band nodes replace this view later.
+- `Source/DSP` renders audio. `SignalPath` runs `EqBank` and then `OutputGain`. Each band is a trapezoidal state-variable filter (or a one-pole for an odd order). Bells and shelves follow the Audio EQ Cookbook magnitude, prewarped so the stated frequency is exact. Cuts are cascaded Butterworth sections. The band Q scales the most resonant cut section; Q = 0.707 is a pure Butterworth. Notch and band-pass are one section. Tilt is a low shelf of −gain stacked with a high shelf of +gain around the same frequency.
+- `Source/State` owns the `AudioProcessorValueTreeState` parameters and the session `ValueTree`. Ids are `outputGain`, `bypass`, and `bNN.enabled`, `bNN.type`, `bNN.freq`, `bNN.gain`, `bNN.q`, `bNN.slope` for bands 01–24. `bNN.stereo`, `bNN.dynamics`, and `bNN.phase` are left unused so later stages can add them without renumbering. The session tree stores `schemaVersion` 2.
+- `Source/UI` is a placeholder. Pick a band, then edit enabled, type, slope, frequency, gain, and Q. Output gain and bypass stay on the panel. The graphical curve editor comes later.
 - `tests` links the same processor the plug-in uses and runs through CTest.
 
-Reported latency is 0 samples. Output gain is −24 dB to +24 dB and ramps over 20 ms so moves do not zipper. Bypass is the parameter returned by `getBypassParameter()`, so Logic’s bypass drives the same switch as the editor button. While bypassed, the buffer is left unchanged.
+Reported latency is 0 samples. There are 24 bands. A band can be a bell, low shelf, high shelf, low cut, high cut, notch, tilt, or band pass. Frequency is 10 Hz to 30 kHz on a log scale, and it is limited to 45% of the sample rate so a 30 kHz setting at 44.1 or 48 kHz does not cross Nyquist. Gain is −30 dB to +30 dB. Q is 0.025 to 40 on a log scale. Cut and shelf slope is 6, 12, 18, 24, 30, 36, 48, 72, or 96 dB/octave. Bell, notch, and band-pass ignore slope. Cuts and notches ignore gain; a band-pass uses gain as its peak level.
+
+Frequency, gain, Q, and the band's enable mix each slew for about 10 ms, and the filter coefficients are rebuilt from those slewed values while they are moving. A settled band keeps its coefficients. Disabled bands pass audio unchanged, and a 0 dB bell, shelf, or tilt is bit-exact. Output gain is −24 dB to +24 dB and ramps over 20 ms. Bypass is the parameter returned by `getBypassParameter()`, so Logic’s bypass drives the same switch as the editor button. While bypassed, the buffer is left unchanged and the EQ is not applied.
+
+The filter math follows Robert Bristow-Johnson's Audio EQ Cookbook, Vadim Zavalishin's *The Art of VA Filter Design* (trapezoidal integration), and Andrew Simper's shelf cutoff shift. Cuts use the Butterworth section Q `1 / (2 sin((2k−1)π / (2n)))`.
 
 ## Build
 
@@ -53,7 +57,7 @@ Check both architectures:
 lipo -info "build/LindirEQ_artefacts/Release/AU/Lindir EQ.component/Contents/MacOS/Lindir EQ"
 ```
 
-Unit tests cover +6 dB (about 2× amplitude), a 0 dB null, a bypass null, state round-trip, and zero reported latency. On Linux or Windows the same tests configure and run; the `.component` is not built there.
+Unit tests cover output gain, bypass, state round-trip, zero reported latency, each filter type against its analog magnitude on the bilinear-warped frequency axis, cut slopes, notch depth, a disabled band, a 0 dB bell, and a fast sweep that must stay finite. On Linux or Windows the same tests configure and run; the `.component` is not built there.
 
 ## Install on a Mac
 
@@ -79,7 +83,7 @@ Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`.
 
 CI also renders a 10 second synthetic source through the built Audio Unit and uploads `LindirEQ-audio-previews.zip` on every run. The source is original: a short musical loop plus a sine sweep, 48 kHz, stereo, 24-bit. Nothing in it is a recording.
 
-`LindirPreview` hosts the installed Audio Unit with JUCE's `AudioPluginFormatManager` and `AudioUnitPluginFormat`. It does not call the processor in-process. Presets are the list in [previews/presets.json](previews/presets.json). Each entry sets `outputGainDb` and `bypass`. Add another object to that list to render another setting. A later stage can put an EQ curve on an entry as a `bands` array (`type`, `frequencyHz`, `gainDb`, `q`); the current renderer records that the curve is present and still applies only gain and bypass.
+`LindirPreview` hosts the installed Audio Unit with JUCE's `AudioPluginFormatManager` and `AudioUnitPluginFormat`. It does not call the processor in-process. Presets are the list in [previews/presets.json](previews/presets.json). Each entry sets `outputGainDb` and `bypass`. An optional `bands` array sets band number, type, frequency, gain, Q, and slope on the hosted Audio Unit. Optional `responseChecks` measure a sine at a frequency and fail the job if the level in dB is outside `minDb` / `maxDb`. Every preset also writes a PNG of its frequency response.
 
 After the plug-in is installed:
 
@@ -90,7 +94,7 @@ build/LindirPreview_artefacts/Release/LindirPreview \
   /tmp/lindir-previews
 ```
 
-The folder contains `source.wav`, one WAV per preset, `presets.json`, and `render-notes.txt`. The tool checks the settled level of each render (bypass is compared with the dry source, including the bypass preset that asks for +6 dB underneath).
+The folder contains `source.wav`, one WAV and one PNG per preset, `presets.json`, and `render-notes.txt`. Flat presets (no bands) are checked against the requested output gain, within 0.5 dB. The bypass preset asks for +6 dB underneath, so a bypass that does not engage fails that check. Presets with bands are checked for a finite, non-silent, unclipped render, and against the sine levels in `responseChecks`. The shipped curves are a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a notch at 3 kHz, a +3 dB tilt at 1 kHz, and a five-band mix.
 
 ## Licence
 
