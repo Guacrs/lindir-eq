@@ -21,6 +21,12 @@ public:
 
     float getOutputGainDb() const noexcept;
     bool isBypassed() const noexcept;
+    bool isPhaseInverted() const noexcept;
+    float getGainScale() const noexcept;
+    int getDisplayRangeDb() const noexcept;
+    bool isNoteSnapEnabled() const noexcept;
+    float getUiScale() const noexcept;
+    bool isFullScreen() const noexcept;
     AnalyzerMode getAnalyzerMode() const noexcept;
     BandTarget bandTarget(int index) const noexcept;
 
@@ -44,6 +50,12 @@ private:
     std::atomic<float>* outputGainDb = nullptr;
     std::atomic<float>* bypass = nullptr;
     std::atomic<float>* analyzer = nullptr;
+    std::atomic<float>* phaseInvert = nullptr;
+    std::atomic<float>* gainScale = nullptr;
+    std::atomic<float>* displayRange = nullptr;
+    std::atomic<float>* noteSnap = nullptr;
+    std::atomic<float>* uiScale = nullptr;
+    std::atomic<float>* fullScreen = nullptr;
     BandParameters bands[maxBands] {};
 };
 

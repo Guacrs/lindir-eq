@@ -6,6 +6,8 @@
 #include "EqBank.h"
 #include "OutputGain.h"
 
+#include <cmath>
+
 namespace lindir
 {
 
@@ -19,17 +21,27 @@ public:
         bands.prepare(sampleRate, samplesPerBlock);
         gain.setGainDecibels(outputGainDb);
         gain.prepare(sampleRate, samplesPerBlock);
+        const double rate = sampleRate > 1000.0 ? sampleRate : 48000.0;
+        phaseCoefficient = static_cast<float>(1.0 - std::exp(-1.0 / (0.01 * rate)));
+        phase = phaseTarget;
     }
 
     void reset() noexcept
     {
         bands.reset();
         gain.reset();
+        phase = phaseTarget;
     }
 
     void setBandTarget(int index, const BandTarget& target) noexcept { bands.setTarget(index, target); }
 
     void snapBands() noexcept { bands.snapTargets(); }
+
+    void setGainScale(float scale) noexcept { bands.setGainScale(scale); }
+
+    void setPhaseInvert(bool inverted) noexcept { phaseTarget = inverted ? -1.0f : 1.0f; }
+
+    void snapPhase() noexcept { phase = phaseTarget; }
 
     void setOutputGainDecibels(float gainDb) noexcept { gain.setGainDecibels(gainDb); }
 
@@ -38,6 +50,21 @@ public:
     void process(juce::AudioBuffer<float>& buffer) noexcept
     {
         bands.process(buffer);
+
+        if (std::abs(phase - phaseTarget) > 1.0e-6f)
+        {
+            phase += (phaseTarget - phase) * phaseCoefficient;
+
+            if (std::abs(phase - phaseTarget) < 1.0e-5f)
+                phase = phaseTarget;
+        }
+
+        if (std::abs(phase - 1.0f) > 1.0e-6f)
+        {
+            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                juce::FloatVectorOperations::multiply(buffer.getWritePointer(channel), phase, buffer.getNumSamples());
+        }
+
         gain.process(buffer);
     }
 
@@ -46,6 +73,9 @@ public:
 private:
     EqBank bands;
     OutputGain gain;
+    float phase = 1.0f;
+    float phaseTarget = 1.0f;
+    float phaseCoefficient = 1.0f;
 };
 
 } // namespace lindir

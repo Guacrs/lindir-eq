@@ -25,6 +25,9 @@ struct GraphMap
     static constexpr float minimumDb = -30.0f;
     static constexpr float maximumDb = 30.0f;
 
+    // How many decibels the plot shows above and below the zero line.
+    float visibleRangeDb = 30.0f;
+
     float width() const noexcept { return std::max(1.0f, right - left); }
     float height() const noexcept { return std::max(1.0f, bottom - top); }
 
@@ -44,15 +47,16 @@ struct GraphMap
 
     float yForDb(float db) const noexcept
     {
-        const float clamped = std::max(minimumDb, std::min(maximumDb, db));
-        const float norm = (maximumDb - clamped) / (maximumDb - minimumDb);
-        return top + norm * height();
+        const float range = std::max(0.5f, visibleRangeDb);
+        const float clamped = std::max(-range, std::min(range, db));
+        return top + (range - clamped) / (2.0f * range) * height();
     }
 
     float dbForY(float y) const noexcept
     {
+        const float range = std::max(0.5f, visibleRangeDb);
         const float norm = std::max(0.0f, std::min(1.0f, (y - top) / height()));
-        return maximumDb - norm * (maximumDb - minimumDb);
+        return range - norm * (2.0f * range);
     }
 };
 
@@ -141,7 +145,8 @@ inline int suggestedSlopeDb(EqType type) noexcept
 inline float suggestedQ(EqType type) noexcept
 {
     if (type == EqType::lowCut || type == EqType::highCut || type == EqType::lowShelf
-        || type == EqType::highShelf || type == EqType::tilt)
+        || type == EqType::highShelf || type == EqType::tilt || type == EqType::flatTilt
+        || type == EqType::allPass)
         return butterworthQ;
 
     if (type == EqType::notch)

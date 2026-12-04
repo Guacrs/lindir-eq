@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirEQ
-    VERSION 0.3.0
+    VERSION 0.3.1
     DESCRIPTION "Lindir EQ"
     LANGUAGES C CXX)
 
@@ -70,7 +70,7 @@ if(APPLE)
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
         IS_MIDI_EFFECT FALSE
-        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
         COPY_PLUGIN_AFTER_BUILD FALSE
         PLUGIN_MANUFACTURER_CODE Guac
         PLUGIN_CODE Lndr
@@ -151,7 +151,7 @@ target_link_libraries(LindirScreenshot
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
-add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp)
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE

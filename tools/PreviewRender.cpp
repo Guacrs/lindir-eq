@@ -165,7 +165,7 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
                     return fail(preset.name + " has an unknown band type \"" + band.type + "\"");
 
                 if (! knownSlope(band.slopeDb))
-                    return fail(preset.name + " has a slope outside 6, 12, 18, 24, 30, 36, 48, 72, 96 dB/oct");
+                    return fail(preset.name + " has a slope that is not one of the built-in choices");
 
                 preset.bands.add(band);
                 ++position;
@@ -603,7 +603,7 @@ int setBand(juce::AudioPluginInstance& instance, const PreviewBand& band, bool l
     const int slopeIndex = lindir::slopeIndexForDb(band.slopeDb);
     slope->setValueNotifyingHost(lindir::normalisedIndex(slopeIndex, lindir::slopeChoiceCount));
     const juce::String slopeText = slope->getCurrentValueAsText();
-    const juce::String slopeExpected = juce::String(lindir::slopeDbForIndex(slopeIndex)) + " dB/oct";
+    const juce::String slopeExpected = lindir::slopeNameForIndex(slopeIndex);
 
     if (! slopeText.equalsIgnoreCase(slopeExpected))
         return fail(label + "Slope reads \"" + slopeText + "\"");

@@ -19,8 +19,11 @@ LindirEQAudioProcessor::~LindirEQAudioProcessor() = default;
 
 void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    signalPath.setGainScale(state.getGainScale());
+    signalPath.setPhaseInvert(state.isPhaseInverted());
     syncBands(false);
     signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb());
+    signalPath.snapPhase();
     spectrum.prepare(sampleRate);
     setLatencySamples(0);
 }
@@ -50,6 +53,8 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     for (int channel = getTotalNumInputChannels(); channel < getTotalNumOutputChannels(); ++channel)
         buffer.clear(channel, 0, numSamples);
 
+    signalPath.setGainScale(state.getGainScale());
+    signalPath.setPhaseInvert(state.isPhaseInverted());
     syncOutputGain(false);
     syncBands(false);
 
@@ -124,6 +129,9 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
         return;
 
     state.replaceState(juce::ValueTree::fromXml(*xml));
+    signalPath.setGainScale(state.getGainScale());
+    signalPath.setPhaseInvert(state.isPhaseInverted());
+    signalPath.snapPhase();
     syncOutputGain(true);
     syncBands(true);
 

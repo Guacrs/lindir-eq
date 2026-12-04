@@ -74,9 +74,6 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
         if (band < 0)
             return;
 
-        const int removed = band;
-        deleteBand(processor.getState(), removed);
-
         if (onDeleted != nullptr)
             onDeleted();
     };
@@ -170,7 +167,9 @@ void BandPanel::setBand(int index)
 
     const bool changed = band != index;
     band = index;
-    title.setText("Band " + juce::String(index + 1), juce::dontSendNotification);
+    title.setText(groupExtra > 0 ? "Band " + juce::String(index + 1) + "  +" + juce::String(groupExtra)
+                                 : "Band " + juce::String(index + 1),
+                  juce::dontSendNotification);
 
     if (changed)
         bind(index);
@@ -178,6 +177,16 @@ void BandPanel::setBand(int index)
     setVisible(true);
     refreshFromParameters();
     repaint();
+}
+
+void BandPanel::setGroupCount(int count)
+{
+    groupExtra = std::max(0, count - 1);
+
+    if (band >= 0)
+        title.setText(groupExtra > 0 ? "Band " + juce::String(band + 1) + "  +" + juce::String(groupExtra)
+                                     : "Band " + juce::String(band + 1),
+                      juce::dontSendNotification);
 }
 
 void BandPanel::refreshFromParameters()

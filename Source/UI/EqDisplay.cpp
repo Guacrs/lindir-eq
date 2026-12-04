@@ -3,8 +3,11 @@
 
 #include "EqDisplay.h"
 
+#include "BandClipboard.h"
 #include "BandEdit.h"
 #include "DSP/ResponseCurve.h"
+#include "NoteGrid.h"
+#include "SpectrumGrab.h"
 #include "UiPalette.h"
 
 #include <algorithm>
@@ -50,6 +53,40 @@ EqDisplay::EqDisplay(LindirEQAudioProcessor& processorIn)
 {
     setOpaque(true);
     setRepaintsOnMouseActivity(true);
+    setWantsKeyboardFocus(true);
+
+    auto styleEntry = [] (juce::TextEditor& editor)
+    {
+        editor.setColour(juce::TextEditor::backgroundColourId, palette::card);
+        editor.setColour(juce::TextEditor::textColourId, palette::ivory);
+        editor.setColour(juce::TextEditor::outlineColourId, palette::copper);
+        editor.setColour(juce::TextEditor::focusedOutlineColourId, palette::copper);
+        editor.setJustification(juce::Justification::centredLeft);
+        editor.setVisible(false);
+    };
+
+    styleEntry(freqEntry);
+    styleEntry(gainEntry);
+    styleEntry(qEntry);
+    addChildComponent(freqEntry);
+    addChildComponent(gainEntry);
+    addChildComponent(qEntry);
+
+    auto commit = [this]
+    {
+        commitValueEditor();
+    };
+    auto cancel = [this]
+    {
+        hideValueEditor();
+    };
+
+    freqEntry.onReturnKey = commit;
+    gainEntry.onReturnKey = commit;
+    qEntry.onReturnKey = commit;
+    freqEntry.onEscapeKey = cancel;
+    gainEntry.onEscapeKey = cancel;
+    qEntry.onEscapeKey = cancel;
 }
 
 void EqDisplay::setSpectrum(const float* newPre, const float* newPost, AnalyzerMode mode, double sampleRate)
@@ -73,7 +110,8 @@ GraphMap EqDisplay::mapFor(juce::Rectangle<float> bounds) const
     map.left = area.getX() + 46.0f;
     map.right = area.getRight() - 14.0f;
     map.top = area.getY() + 14.0f;
-    map.bottom = area.getBottom() - 28.0f;
+    map.bottom = area.getBottom() - 58.0f;
+    map.visibleRangeDb = static_cast<float>(processor.getState().getDisplayRangeDb());
     return map;
 }
 
@@ -85,8 +123,38 @@ void EqDisplay::setSelectedBand(int index)
     if (selectedBand == index)
         return;
 
+    clearGroup();
     selectedBand = index;
+
+    if (index >= 0)
+        inGroup[index] = true;
+
     repaint();
+}
+
+int EqDisplay::groupCount() const noexcept
+{
+    int count = 0;
+
+    for (const bool member : inGroup)
+        if (member)
+            ++count;
+
+    if (count == 0 && selectedBand >= 0)
+        return 1;
+
+    return count;
+}
+
+void EqDisplay::clearGroup() noexcept
+{
+    for (bool& member : inGroup)
+        member = false;
+}
+
+bool EqDisplay::isGrouped(int index) const noexcept
+{
+    return index >= 0 && index < maxBands && inGroup[index];
 }
 
 void EqDisplay::selectBand(int index)
@@ -104,7 +172,7 @@ void EqDisplay::selectBand(int index)
 
 void EqDisplay::beginEdit(juce::RangedAudioParameter* parameter)
 {
-    if (parameter == nullptr || editCount >= 4)
+    if (parameter == nullptr || editCount >= static_cast<int>(std::size(edits)))
         return;
 
     parameter->beginChangeGesture();
@@ -120,8 +188,11 @@ void EqDisplay::endEdits()
     editCount = 0;
 }
 
-void EqDisplay::setBandFrequency(int index, float hz)
+void EqDisplay::setBandFrequency(int index, float hz, bool allowSnap)
 {
+    if (allowSnap && processor.getState().isNoteSnapEnabled())
+        hz = snapFrequencyToNote(hz);
+
     if (auto* parameter = floatParam(processor.getState(), index, ParameterIDs::frequency))
         parameter->setValueNotifyingHost(parameter->convertTo0to1(std::max(minimumFrequencyHz, std::min(maximumFrequencyHz, hz))));
 }
@@ -146,9 +217,10 @@ void EqDisplay::rebuildMarkers()
     {
         const BandTarget target = processor.getState().bandTarget(index);
         markers[index].index = index;
+        const float scale = processor.getState().getGainScale();
         markers[index].present = bandIsPlaced(target);
         markers[index].x = map.xForHz(target.frequencyHz);
-        markers[index].y = map.yForDb(target.gainDb);
+        markers[index].y = map.yForDb(scaledGainDb(target.gainDb, scale));
     }
 }
 
@@ -157,9 +229,12 @@ void EqDisplay::rebuildCurves()
     const GraphMap map = mapFor(getLocalBounds().toFloat());
     const double rate = processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0;
     const float outputDb = processor.getState().getOutputGainDb();
+    const float gainScale = processor.getState().getGainScale();
     const auto plot = juce::Rectangle<float>(map.left, map.top, map.width(), map.height());
     BandTarget targets[maxBands];
     bool changed = ! curvesValid || std::abs(cachedOutputDb - outputDb) > 0.02f
+                 || std::abs(cachedGainScale - gainScale) > 0.001f
+                 || std::abs(cachedRange - map.visibleRangeDb) > 0.01f
                  || std::abs(cachedRate - rate) > 0.5
                  || std::abs(cachedPlot.getX() - plot.getX()) > 0.5f
                  || std::abs(cachedPlot.getY() - plot.getY()) > 0.5f
@@ -193,7 +268,7 @@ void EqDisplay::rebuildCurves()
             const float hz = static_cast<float>(GraphMap::minimumHz
                                                * std::pow(static_cast<double>(GraphMap::maximumHz) / GraphMap::minimumHz,
                                                           static_cast<double>(norm)));
-            const float decibels = bandMagnitudeDb(targets[index], static_cast<double>(hz), rate);
+            const float decibels = bandMagnitudeDb(targets[index], static_cast<double>(hz), rate, gainScale);
             const float x = map.xForHz(hz);
             const float y = map.yForDb(decibels);
 
@@ -210,7 +285,7 @@ void EqDisplay::rebuildCurves()
         const float hz = static_cast<float>(GraphMap::minimumHz
                                            * std::pow(static_cast<double>(GraphMap::maximumHz) / GraphMap::minimumHz,
                                                       static_cast<double>(norm)));
-        const float decibels = compositeCurveDb(targets, maxBands, outputDb, static_cast<double>(hz), rate);
+        const float decibels = compositeCurveDb(targets, maxBands, outputDb, static_cast<double>(hz), rate, gainScale);
         const float x = map.xForHz(hz);
         const float y = map.yForDb(decibels);
 
@@ -224,6 +299,8 @@ void EqDisplay::rebuildCurves()
         cachedTargets[index] = targets[index];
 
     cachedOutputDb = outputDb;
+    cachedGainScale = gainScale;
+    cachedRange = map.visibleRangeDb;
     cachedRate = rate;
     cachedPlot = plot;
     curvesValid = true;
@@ -242,7 +319,8 @@ void EqDisplay::paint(juce::Graphics& g)
 
     const float gridHz[] = { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f };
     const float labelHz[] = { 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f, 30000.0f };
-    const float gridDb[] = { -24.0f, -12.0f, 12.0f, 24.0f };
+    const float rangeDb = map.visibleRangeDb;
+    const float gridDb[] = { -rangeDb, -rangeDb * 0.5f, rangeDb * 0.5f, rangeDb };
 
     g.setColour(palette::grid);
 
@@ -337,20 +415,33 @@ void EqDisplay::paint(juce::Graphics& g)
                    false);
     }
 
-    for (const float db : { -24.0f, -12.0f, 0.0f, 12.0f, 24.0f })
+    for (const float db : { -rangeDb, -rangeDb * 0.5f, 0.0f, rangeDb * 0.5f, rangeDb })
     {
-        g.drawText(juce::String(juce::roundToInt(db)),
+        const juce::String label = std::abs(db - std::round(db)) < 0.05f
+                                      ? juce::String(juce::roundToInt(db))
+                                      : juce::String(db, 1);
+        g.drawText(label,
                    juce::Rectangle<float>(4.0f, map.yForDb(db) - 8.0f, map.left - 10.0f, 16.0f),
                    juce::Justification::centredRight,
                    false);
     }
 
+    paintPiano(g, map);
+
     for (int index = 0; index < maxBands; ++index)
     {
-        if (! markers[index].present || index == selectedBand)
+        if (! markers[index].present || isGrouped(index) || index == selectedBand)
             continue;
 
         paintNode(g, index, false);
+    }
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        if (! markers[index].present || index == selectedBand || ! isGrouped(index))
+            continue;
+
+        paintNode(g, index, true);
     }
 
     if (selectedBand >= 0 && selectedBand < maxBands && markers[selectedBand].present)
@@ -451,30 +542,98 @@ void EqDisplay::mouseExit(const juce::MouseEvent&)
 
 void EqDisplay::mouseDown(const juce::MouseEvent& event)
 {
+    if (valueEditorBand >= 0)
+        commitValueEditor();
+
     endEdits();
     rebuildMarkers();
+    const GraphMap map = mapFor(getLocalBounds().toFloat());
+    const int note = pianoNoteAt(map, event.position.x, event.position.y);
+
+    if (note >= 0 && ! event.mods.isPopupMenu())
+    {
+        const float hz = midiToHz(note);
+        pressedEmpty = false;
+        dragging = false;
+
+        if (selectedBand >= 0 && markers[selectedBand].present)
+        {
+            beginEdit(floatParam(processor.getState(), selectedBand, ParameterIDs::frequency));
+            setBandFrequency(selectedBand, hz, true);
+            endEdits();
+        }
+        else
+        {
+            const int slot = firstEmptyBand(processor.getState());
+
+            if (slot >= 0)
+            {
+                applyDraft(processor.getState(), slot, draftAt(hz, 0.0f));
+                curvesValid = false;
+                selectBand(slot);
+            }
+        }
+
+        repaint();
+        return;
+    }
+
     const int hit = hitTestNode(markers, maxBands, event.position.x, event.position.y, 14.0f);
 
     if (event.mods.isPopupMenu())
     {
-        if (hit >= 0)
+        pressedEmpty = false;
+
+        if (hit >= 0 && ! isGrouped(hit))
         {
+            clearGroup();
+            inGroup[hit] = true;
             selectBand(hit);
-            showBandMenu(hit, event.getScreenPosition());
         }
 
+        showBandMenu(hit, event.getScreenPosition());
+        return;
+    }
+
+    if (hit >= 0 && event.mods.isShiftDown())
+    {
+        inGroup[hit] = ! inGroup[hit];
         pressedEmpty = false;
+
+        if (inGroup[hit])
+            selectBand(hit);
+        else if (selectedBand == hit)
+        {
+            int next = -1;
+
+            for (int index = 0; index < maxBands; ++index)
+                if (inGroup[index])
+                    next = index;
+
+            selectBand(next);
+        }
+
+        repaint();
         return;
     }
 
     if (hit >= 0)
     {
+        if (! isGrouped(hit))
+        {
+            clearGroup();
+            inGroup[hit] = true;
+        }
+
         selectBand(hit);
         pressedEmpty = false;
 
         if (event.mods.isAltDown())
         {
-            resetBandGainAndQ(processor.getState(), hit);
+            for (int index = 0; index < maxBands; ++index)
+                if (isGrouped(index))
+                    resetBandGainAndQ(processor.getState(), index);
+
             curvesValid = false;
             repaint();
             return;
@@ -484,17 +643,29 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
         qDrag = event.mods.isCommandDown();
         pressX = event.position.x;
         pressY = event.position.y;
-        const BandTarget target = processor.getState().bandTarget(hit);
-        dragStartHz = target.frequencyHz;
-        dragStartDb = target.gainDb;
-        dragStartQ = target.q;
+        const float scale = processor.getState().getGainScale();
+        const BandTarget primary = processor.getState().bandTarget(hit);
+        dragStartHz = primary.frequencyHz;
+        dragStartDb = scaledGainDb(primary.gainDb, scale);
+        dragStartQ = primary.q;
 
-        if (qDrag)
-            beginEdit(floatParam(processor.getState(), hit, ParameterIDs::q));
-        else
+        for (int index = 0; index < maxBands; ++index)
         {
-            beginEdit(floatParam(processor.getState(), hit, ParameterIDs::frequency));
-            beginEdit(floatParam(processor.getState(), hit, ParameterIDs::gain));
+            if (! isGrouped(index))
+                continue;
+
+            const BandTarget target = processor.getState().bandTarget(index);
+            groupHz[index] = target.frequencyHz;
+            groupDb[index] = target.gainDb;
+            groupQ[index] = target.q;
+
+            if (qDrag)
+                beginEdit(floatParam(processor.getState(), index, ParameterIDs::q));
+            else
+            {
+                beginEdit(floatParam(processor.getState(), index, ParameterIDs::frequency));
+                beginEdit(floatParam(processor.getState(), index, ParameterIDs::gain));
+            }
         }
 
         return;
@@ -514,17 +685,34 @@ void EqDisplay::mouseDrag(const juce::MouseEvent& event)
     const GraphMap map = mapFor(getLocalBounds().toFloat());
     const bool fine = event.mods.isShiftDown();
 
+    const float scale = processor.getState().getGainScale();
+
     if (qDrag || event.mods.isCommandDown())
     {
         const float travel = (pressY - event.position.y) * (fine ? 0.0045f : 0.018f);
-        setBandQ(selectedBand, dragStartQ * std::exp(travel));
+        const float factor = std::exp(travel);
+
+        for (int index = 0; index < maxBands; ++index)
+            if (isGrouped(index))
+                setBandQ(index, groupQ[index] * factor);
     }
     else
     {
         const float hz = fineBlend(dragStartHz, map.hzForX(event.position.x), fine, true);
         const float db = fineBlend(dragStartDb, map.dbForY(event.position.y), fine, false);
-        setBandFrequency(selectedBand, hz);
-        setBandGain(selectedBand, db);
+        const float ratio = dragStartHz > 1.0f ? hz / dragStartHz : 1.0f;
+        const float delta = db - dragStartDb;
+
+        for (int index = 0; index < maxBands; ++index)
+        {
+            if (! isGrouped(index))
+                continue;
+
+            setBandFrequency(index, groupHz[index] * ratio, true);
+
+            if (std::abs(scale) >= 0.05f)
+                setBandGain(index, groupDb[index] + delta / scale);
+        }
     }
 
     curvesValid = false;
@@ -543,8 +731,19 @@ void EqDisplay::mouseUp(const juce::MouseEvent& event)
 
         if (slot >= 0)
         {
-            applyDraft(processor.getState(), slot, draftAt(map.hzForX(event.position.x), map.dbForY(event.position.y)));
+            float hz = map.hzForX(event.position.x);
+            const float* trace = nullptr;
+
+            if (closeToSpectrum(map, event.position.x, event.position.y, trace) && trace != nullptr)
+                hz = nearestSpectrumPeakHz(trace, SpectrumTap::displayBins, hz);
+
+            if (processor.getState().isNoteSnapEnabled())
+                hz = snapFrequencyToNote(hz);
+
+            applyDraft(processor.getState(), slot, draftAt(hz, map.dbForY(event.position.y)));
             curvesValid = false;
+            clearGroup();
+            inGroup[slot] = true;
             selectBand(slot);
         }
     }
@@ -554,9 +753,16 @@ void EqDisplay::mouseUp(const juce::MouseEvent& event)
     repaint();
 }
 
-void EqDisplay::mouseDoubleClick(const juce::MouseEvent&)
+void EqDisplay::mouseDoubleClick(const juce::MouseEvent& event)
 {
-    // The first click of the double-click already adds the band.
+    rebuildMarkers();
+    int index = hitTestNode(markers, maxBands, event.position.x, event.position.y, 16.0f);
+
+    if (index < 0)
+        index = selectedBand;
+
+    if (index >= 0 && index < maxBands && markers[index].present)
+        showValueEditor(index);
 }
 
 void EqDisplay::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
@@ -570,23 +776,55 @@ void EqDisplay::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseW
     if (index < 0 || ! markers[index].present)
         return;
 
-    selectBand(index);
-    const float current = processor.getState().bandTarget(index).q;
-    const float delta = wheel.deltaY + wheel.deltaX * 0.5f;
-    auto* parameter = floatParam(processor.getState(), index, ParameterIDs::q);
+    if (! isGrouped(index))
+    {
+        clearGroup();
+        inGroup[index] = true;
+    }
 
-    if (parameter == nullptr || std::abs(delta) < 0.0001f)
+    selectBand(index);
+    const float delta = wheel.deltaY + wheel.deltaX * 0.5f;
+
+    if (std::abs(delta) < 0.0001f)
         return;
 
-    parameter->beginChangeGesture();
-    setBandQ(index, current * std::exp(delta * 0.85f));
-    parameter->endChangeGesture();
+    const float factor = std::exp(delta * 0.85f);
+
+    for (int member = 0; member < maxBands; ++member)
+    {
+        if (! isGrouped(member))
+            continue;
+
+        auto* parameter = floatParam(processor.getState(), member, ParameterIDs::q);
+
+        if (parameter == nullptr)
+            continue;
+
+        const float current = processor.getState().bandTarget(member).q;
+        parameter->beginChangeGesture();
+        setBandQ(member, current * factor);
+        parameter->endChangeGesture();
+    }
     curvesValid = false;
     repaint();
 }
 
 void EqDisplay::showBandMenu(int index, juce::Point<int> screenPosition)
 {
+    if (index < 0 || index >= maxBands)
+    {
+        juce::PopupMenu menu;
+        menu.addItem(204, "Paste");
+        juce::Component::SafePointer<EqDisplay> safe(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(juce::Rectangle<int>(screenPosition.x, screenPosition.y, 1, 1)),
+                           [safe] (int result)
+                           {
+                               if (auto* display = safe.getComponent())
+                                   display->applyMenuResult(-1, result);
+                           });
+        return;
+    }
+
     juce::PopupMenu types;
     const BandTarget target = processor.getState().bandTarget(index);
 
@@ -597,7 +835,7 @@ void EqDisplay::showBandMenu(int index, juce::Point<int> screenPosition)
 
     for (int slopeIndex = 0; slopeIndex < slopeChoiceCount; ++slopeIndex)
         slopes.addItem(100 + slopeIndex,
-                       juce::String(slopeDbPerOctave[slopeIndex]) + " dB/oct",
+                       slopeNameForIndex(slopeIndex),
                        true,
                        slopeIndex == target.slopeIndex);
 
@@ -609,6 +847,9 @@ void EqDisplay::showBandMenu(int index, juce::Point<int> screenPosition)
     menu.addItem(201, "Solo", true, target.solo);
     menu.addSeparator();
     menu.addItem(202, "Delete");
+    menu.addSeparator();
+    menu.addItem(203, "Copy");
+    menu.addItem(204, "Paste");
 
     juce::Component::SafePointer<EqDisplay> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea(juce::Rectangle<int>(screenPosition.x, screenPosition.y, 1, 1)),
@@ -621,33 +862,336 @@ void EqDisplay::showBandMenu(int index, juce::Point<int> screenPosition)
 
 void EqDisplay::applyMenuResult(int index, int result)
 {
-    if (result <= 0 || index < 0 || index >= maxBands)
+    if (result == 203)
+    {
+        copySelection();
+        return;
+    }
+
+    if (result == 204)
+    {
+        pasteClipboard();
+        curvesValid = false;
+        repaint();
+        return;
+    }
+
+    if (result <= 0)
         return;
 
     auto& state = processor.getState();
+    const bool grouped = index >= 0 && isGrouped(index);
+
+    auto each = [&] (auto&& function)
+    {
+        if (! grouped && index >= 0 && index < maxBands)
+        {
+            function(index);
+            return;
+        }
+
+        for (int member = 0; member < maxBands; ++member)
+            if (isGrouped(member))
+                function(member);
+    };
 
     if (result >= 1 && result <= static_cast<int>(EqType::count))
     {
-        if (auto* type = dynamic_cast<juce::AudioParameterChoice*>(state.apvts.getParameter(ParameterIDs::bandId(index, ParameterIDs::type))))
-            *type = result - 1;
+        each([&] (int member)
+        {
+            if (auto* type = dynamic_cast<juce::AudioParameterChoice*>(state.apvts.getParameter(ParameterIDs::bandId(member, ParameterIDs::type))))
+                *type = result - 1;
+        });
     }
     else if (result >= 100 && result < 100 + slopeChoiceCount)
     {
-        if (auto* slope = dynamic_cast<juce::AudioParameterChoice*>(state.apvts.getParameter(ParameterIDs::bandId(index, ParameterIDs::slope))))
-            *slope = result - 100;
+        each([&] (int member)
+        {
+            if (auto* slope = dynamic_cast<juce::AudioParameterChoice*>(state.apvts.getParameter(ParameterIDs::bandId(member, ParameterIDs::slope))))
+                *slope = result - 100;
+        });
     }
     else if (result == 200)
-        setBandEnabled(state, index, ! state.bandTarget(index).enabled);
-    else if (result == 201)
+    {
+        each([&] (int member)
+        {
+            setBandEnabled(state, member, ! state.bandTarget(member).enabled);
+        });
+    }
+    else if (result == 201 && index >= 0 && index < maxBands)
         setBandSolo(state, index, ! state.bandTarget(index).solo);
     else if (result == 202)
-    {
-        deleteBand(state, index);
-        selectBand(-1);
-    }
+        deleteSelection();
 
     curvesValid = false;
     repaint();
+}
+
+void EqDisplay::paintPiano(juce::Graphics& g, const GraphMap& map) const
+{
+    const auto strip = juce::Rectangle<float>(map.left, map.bottom + 20.0f, map.width(), 32.0f);
+    g.setColour(palette::plot);
+    g.fillRoundedRectangle(strip, 4.0f);
+
+    int whites[128];
+    int whiteCount = 0;
+
+    for (int midi = 21; midi <= 108; ++midi)
+        if (! noteIsBlack(midi))
+            whites[whiteCount++] = midi;
+
+    float centres[128];
+
+    for (int index = 0; index < whiteCount; ++index)
+        centres[index] = map.xForHz(midiToHz(whites[index]));
+
+    g.setFont(juce::Font(10.0f));
+
+    for (int index = 0; index < whiteCount; ++index)
+    {
+        const float previousGap = index > 0 ? centres[index] - centres[index - 1] : (whiteCount > 1 ? centres[1] - centres[0] : 16.0f);
+        const float nextGap = index + 1 < whiteCount ? centres[index + 1] - centres[index] : previousGap;
+        const float left = std::max(strip.getX(), centres[index] - previousGap * 0.5f);
+        const float right = std::min(strip.getRight(), centres[index] + nextGap * 0.5f);
+        auto key = juce::Rectangle<float>(left, strip.getY() + 1.0f, std::max(1.0f, right - left), strip.getHeight() - 2.0f);
+        g.setColour(palette::ivory.withAlpha(0.88f));
+        g.fillRect(key);
+        g.setColour(palette::grid);
+
+        if (index + 1 < whiteCount)
+            g.drawVerticalLine(juce::roundToInt(right), key.getY(), key.getBottom());
+
+        if (whites[index] % 12 == 0 && key.getWidth() > 12.0f)
+        {
+            g.setColour(palette::canvas.withAlpha(0.8f));
+            g.drawText(noteNameForFrequency(midiToHz(whites[index])), key.removeFromBottom(12.0f), juce::Justification::centred, false);
+        }
+    }
+
+    for (int midi = 21; midi <= 108; ++midi)
+    {
+        if (! noteIsBlack(midi))
+            continue;
+
+        const float x = map.xForHz(midiToHz(midi));
+        const float width = juce::jmax(4.0f, (map.xForHz(midiToHz(midi + 1)) - map.xForHz(midiToHz(midi - 1))) * 0.28f);
+        auto key = juce::Rectangle<float>(x - width * 0.5f, strip.getY() + 1.0f, width, strip.getHeight() * 0.62f);
+
+        if (key.getRight() < strip.getX() || key.getX() > strip.getRight())
+            continue;
+
+        g.setColour(juce::Colour(0xff2c241c));
+        g.fillRoundedRectangle(key, 1.5f);
+    }
+}
+
+int EqDisplay::pianoNoteAt(const GraphMap& map, float x, float y) const
+{
+    const auto strip = juce::Rectangle<float>(map.left, map.bottom + 20.0f, map.width(), 32.0f);
+
+    if (! strip.contains(x, y))
+        return -1;
+
+    for (int midi = 21; midi <= 108; ++midi)
+    {
+        if (! noteIsBlack(midi))
+            continue;
+
+        const float centre = map.xForHz(midiToHz(midi));
+        const float width = juce::jmax(4.0f, (map.xForHz(midiToHz(midi + 1)) - map.xForHz(midiToHz(midi - 1))) * 0.28f);
+        const auto key = juce::Rectangle<float>(centre - width * 0.5f, strip.getY() + 1.0f, width, strip.getHeight() * 0.62f);
+
+        if (key.contains(x, y))
+            return midi;
+    }
+
+    int whites[128];
+    int whiteCount = 0;
+    float centres[128];
+
+    for (int midi = 21; midi <= 108; ++midi)
+    {
+        if (noteIsBlack(midi))
+            continue;
+
+        whites[whiteCount] = midi;
+        centres[whiteCount] = map.xForHz(midi);
+        ++whiteCount;
+    }
+
+    for (int index = 0; index < whiteCount; ++index)
+        centres[index] = map.xForHz(midiToHz(whites[index]));
+
+    for (int index = 0; index < whiteCount; ++index)
+    {
+        const float previousGap = index > 0 ? centres[index] - centres[index - 1] : (whiteCount > 1 ? centres[1] - centres[0] : 16.0f);
+        const float nextGap = index + 1 < whiteCount ? centres[index + 1] - centres[index] : previousGap;
+        const float left = std::max(strip.getX(), centres[index] - previousGap * 0.5f);
+        const float right = std::min(strip.getRight(), centres[index] + nextGap * 0.5f);
+
+        if (x >= left && x <= right)
+            return whites[index];
+    }
+
+    return -1;
+}
+
+bool EqDisplay::closeToSpectrum(const GraphMap& map, float x, float y, const float*& trace) const
+{
+    trace = nullptr;
+
+    if (analyzerMode == AnalyzerMode::off)
+        return false;
+
+    if (analyzerMode == AnalyzerMode::pre)
+        trace = preDecibels;
+    else
+        trace = postDecibels;
+
+    if (trace == nullptr)
+        return false;
+
+    float nearest = 100000.0f;
+    float traceY = y;
+
+    for (int index = 0; index < SpectrumTap::displayBins; ++index)
+    {
+        const float hz = spectrumBinHz(index, SpectrumTap::displayBins);
+
+        if (static_cast<double>(hz) > spectrumRate * 0.49)
+            break;
+
+        const float binX = map.xForHz(hz);
+        const float distance = std::abs(binX - x);
+
+        if (distance < nearest)
+        {
+            nearest = distance;
+            const float normalised = std::max(0.0f, std::min(1.0f, (trace[index] - (-90.0f)) / 90.0f));
+            traceY = map.bottom - normalised * map.height();
+        }
+    }
+
+    return std::abs(traceY - y) < 22.0f;
+}
+
+void EqDisplay::showValueEditor(int index)
+{
+    if (index < 0 || index >= maxBands)
+        return;
+
+    const BandTarget target = processor.getState().bandTarget(index);
+    valueEditorBand = index;
+    freqEntry.setText(juce::String(target.frequencyHz, 2), false);
+    gainEntry.setText(juce::String(target.gainDb, 2), false);
+    qEntry.setText(juce::String(target.q, 2), false);
+
+    const GraphMap map = mapFor(getLocalBounds().toFloat());
+    auto row = juce::Rectangle<float>(map.left + 8.0f, map.top + 8.0f, 96.0f, 22.0f);
+    freqEntry.setBounds(row.toNearestInt());
+    gainEntry.setBounds(row.translated(102.0f, 0.0f).toNearestInt());
+    qEntry.setBounds(row.translated(204.0f, 0.0f).toNearestInt());
+    freqEntry.setVisible(true);
+    gainEntry.setVisible(true);
+    qEntry.setVisible(true);
+    freqEntry.grabKeyboardFocus();
+}
+
+void EqDisplay::commitValueEditor()
+{
+    const int index = valueEditorBand;
+
+    if (index < 0)
+        return;
+
+    hideValueEditor();
+    setBandFrequency(index, freqEntry.getText().getFloatValue(), false);
+    setBandGain(index, gainEntry.getText().getFloatValue());
+    setBandQ(index, qEntry.getText().getFloatValue());
+    curvesValid = false;
+    repaint();
+}
+
+void EqDisplay::hideValueEditor()
+{
+    valueEditorBand = -1;
+    freqEntry.setVisible(false);
+    gainEntry.setVisible(false);
+    qEntry.setVisible(false);
+}
+
+void EqDisplay::copySelection()
+{
+    int indices[maxBands];
+    int count = 0;
+
+    for (int index = 0; index < maxBands; ++index)
+        if (isGrouped(index) && bandIsPlaced(processor.getState().bandTarget(index)))
+            indices[count++] = index;
+
+    if (count == 0 && selectedBand >= 0)
+        indices[count++] = selectedBand;
+
+    if (count == 0)
+        return;
+
+    juce::SystemClipboard::copyTextToClipboard(bandsToClipboard(processor.getState(), indices, count));
+}
+
+void EqDisplay::pasteClipboard()
+{
+    const int pasted = pasteBandsFromClipboard(processor.getState(), juce::SystemClipboard::getTextFromClipboard());
+
+    if (pasted > 0)
+    {
+        curvesValid = false;
+        repaint();
+    }
+}
+
+void EqDisplay::deleteSelection()
+{
+    bool removed = false;
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        if (! isGrouped(index))
+            continue;
+
+        deleteBand(processor.getState(), index);
+        removed = true;
+    }
+
+    if (! removed && selectedBand >= 0)
+        deleteBand(processor.getState(), selectedBand);
+
+    clearGroup();
+    selectBand(-1);
+    curvesValid = false;
+    repaint();
+}
+
+bool EqDisplay::keyPressed(const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress('c', juce::ModifierKeys::commandModifier, 0))
+    {
+        copySelection();
+        return true;
+    }
+
+    if (key == juce::KeyPress('v', juce::ModifierKeys::commandModifier, 0))
+    {
+        pasteClipboard();
+        return true;
+    }
+
+    if (key == juce::KeyPress::escapeKey)
+    {
+        hideValueEditor();
+        return true;
+    }
+
+    return false;
 }
 
 } // namespace lindir

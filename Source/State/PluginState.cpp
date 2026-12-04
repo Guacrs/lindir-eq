@@ -12,6 +12,12 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     outputGainDb = apvts.getRawParameterValue(ParameterIDs::outputGain);
     bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
     analyzer = apvts.getRawParameterValue(ParameterIDs::analyzer);
+    phaseInvert = apvts.getRawParameterValue(ParameterIDs::phaseInvert);
+    gainScale = apvts.getRawParameterValue(ParameterIDs::gainScale);
+    displayRange = apvts.getRawParameterValue(ParameterIDs::displayRange);
+    noteSnap = apvts.getRawParameterValue(ParameterIDs::noteSnap);
+    uiScale = apvts.getRawParameterValue(ParameterIDs::uiScale);
+    fullScreen = apvts.getRawParameterValue(ParameterIDs::fullScreen);
 
     for (int index = 0; index < maxBands; ++index)
     {
@@ -51,6 +57,49 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         "Analyzer",
         analyzerNames,
         static_cast<int>(AnalyzerMode::both)));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::phaseInvert, 1 },
+        "Phase Invert",
+        false));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::gainScale, 1 },
+        "Gain Scale",
+        juce::NormalisableRange<float> { gainScaleMin, gainScaleMax },
+        gainScaleDefault,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
+
+    juce::StringArray rangeNames;
+    juce::StringArray scaleNames;
+
+    for (const int range : displayRangeDb)
+        rangeNames.add(juce::String(range) + " dB");
+
+    for (const int percent : uiScalePercent)
+        scaleNames.add(juce::String(percent) + "%");
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::displayRange, 1 },
+        "Display Range",
+        rangeNames,
+        displayRangeDefaultIndex));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::noteSnap, 1 },
+        "Note Snap",
+        false));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::uiScale, 1 },
+        "UI Scale",
+        scaleNames,
+        0));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::fullScreen, 1 },
+        "Full Screen",
+        false));
 
     const auto frequencyRange = juce::NormalisableRange<float> {
         minimumFrequencyHz,
@@ -187,6 +236,45 @@ AnalyzerMode PluginState::getAnalyzerMode() const noexcept
 float PluginState::getOutputGainDb() const noexcept
 {
     return outputGainDb != nullptr ? outputGainDb->load() : 0.0f;
+}
+
+bool PluginState::isPhaseInverted() const noexcept
+{
+    return phaseInvert != nullptr && phaseInvert->load() >= 0.5f;
+}
+
+float PluginState::getGainScale() const noexcept
+{
+    const float percent = gainScale != nullptr ? gainScale->load() : gainScaleDefault;
+    return percent / 100.0f;
+}
+
+int PluginState::getDisplayRangeDb() const noexcept
+{
+    if (displayRange == nullptr)
+        return displayRangeDb[displayRangeDefaultIndex];
+
+    const int index = juce::jlimit(0, displayRangeCount - 1, juce::roundToInt(displayRange->load()));
+    return displayRangeDb[index];
+}
+
+bool PluginState::isNoteSnapEnabled() const noexcept
+{
+    return noteSnap != nullptr && noteSnap->load() >= 0.5f;
+}
+
+float PluginState::getUiScale() const noexcept
+{
+    if (uiScale == nullptr)
+        return 1.0f;
+
+    const int index = juce::jlimit(0, uiScaleCount - 1, juce::roundToInt(uiScale->load()));
+    return static_cast<float>(uiScalePercent[index]) / 100.0f;
+}
+
+bool PluginState::isFullScreen() const noexcept
+{
+    return fullScreen != nullptr && fullScreen->load() >= 0.5f;
 }
 
 bool PluginState::isBypassed() const noexcept

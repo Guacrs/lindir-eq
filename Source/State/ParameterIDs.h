@@ -28,6 +28,12 @@ inline constexpr const char* q = "q";
 inline constexpr const char* slope = "slope";
 inline constexpr const char* solo = "solo";
 inline constexpr const char* analyzer = "analyzer";
+inline constexpr const char* phaseInvert = "phaseInvert";
+inline constexpr const char* gainScale = "gainScale";
+inline constexpr const char* displayRange = "displayRange";
+inline constexpr const char* noteSnap = "noteSnap";
+inline constexpr const char* uiScale = "uiScale";
+inline constexpr const char* fullScreen = "fullScreen";
 
 inline juce::String bandId(int index, const char* field)
 {
@@ -35,7 +41,38 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 3;
+inline constexpr int stateSchemaVersion = 4;
+
+inline constexpr float gainScaleMin = 0.0f;
+inline constexpr float gainScaleMax = 200.0f;
+inline constexpr float gainScaleDefault = 100.0f;
+
+inline constexpr int displayRangeDb[] = { 3, 6, 12, 30 };
+inline constexpr int displayRangeCount = 4;
+inline constexpr int displayRangeDefaultIndex = 3;
+
+inline constexpr int uiScalePercent[] = { 100, 125, 150, 200 };
+inline constexpr int uiScaleCount = 4;
+
+inline juce::StringArray displayRangeNames()
+{
+    juce::StringArray names;
+
+    for (const int range : displayRangeDb)
+        names.add(juce::String(juce::CharPointer_UTF8("\xc2\xb1")) + juce::String(range));
+
+    return names;
+}
+
+inline juce::StringArray uiScaleNames()
+{
+    juce::StringArray names;
+
+    for (const int percent : uiScalePercent)
+        names.add(juce::String(percent));
+
+    return names;
+}
 
 inline constexpr const char* analyzerModeNames[] = { "Off", "Pre", "Post", "Pre + Post" };
 inline constexpr int analyzerModeCount = 4;
@@ -56,7 +93,9 @@ inline constexpr const char* eqTypeNames[] = {
     "High Cut",
     "Notch",
     "Tilt",
-    "Band Pass"
+    "Band Pass",
+    "Flat Tilt",
+    "All Pass"
 };
 
 inline juce::StringArray eqTypeNameList()
@@ -69,12 +108,20 @@ inline juce::StringArray eqTypeNameList()
     return names;
 }
 
+inline juce::String slopeNameForIndex(int index)
+{
+    if (slopeDbForIndex(index) >= brickwallSlopeDb)
+        return "Brickwall";
+
+    return juce::String(slopeDbForIndex(index)) + " dB/oct";
+}
+
 inline juce::StringArray slopeNameList()
 {
     juce::StringArray names;
 
-    for (const int slope : slopeDbPerOctave)
-        names.add(juce::String(slope) + " dB/oct");
+    for (int index = 0; index < slopeChoiceCount; ++index)
+        names.add(slopeNameForIndex(index));
 
     return names;
 }
@@ -122,6 +169,10 @@ inline int eqTypeIndex(const juce::String& name)
         return static_cast<int>(EqType::highShelf);
     if (trimmed.equalsIgnoreCase("bandpass"))
         return static_cast<int>(EqType::bandPass);
+    if (trimmed.equalsIgnoreCase("flattilt"))
+        return static_cast<int>(EqType::flatTilt);
+    if (trimmed.equalsIgnoreCase("allpass"))
+        return static_cast<int>(EqType::allPass);
 
     return 0;
 }

@@ -35,7 +35,7 @@ void EqBank::Band::redesign(double sampleRate) noexcept
                           sampleRate);
     const bool unityBell = target.type == EqType::bell && std::abs(gain.value) < 1.0e-6f;
     const bool unityShelf = (target.type == EqType::lowShelf || target.type == EqType::highShelf
-                             || target.type == EqType::tilt)
+                             || target.type == EqType::tilt || target.type == EqType::flatTilt)
                             && std::abs(gain.value) < 1.0e-6f;
     transparent = unityBell || unityShelf;
     designDirty = false;
@@ -84,7 +84,7 @@ float EqBank::Band::processSample(float input, int channel) noexcept
         }
     }
 
-    return output;
+    return output * designed.makeup;
 }
 
 void EqBank::prepare(double newSampleRate, int)
@@ -133,7 +133,7 @@ void EqBank::setTarget(int index, const BandTarget& target) noexcept
     band.target.enabled = target.enabled;
     band.target.solo = target.solo;
     band.frequency.assign(std::max(minimumFrequencyHz, std::min(maximumFrequencyHz, target.frequencyHz)));
-    band.gain.assign(std::max(minimumGainDb, std::min(maximumGainDb, target.gainDb)));
+    band.gain.assign(scaledGainDb(target.gainDb, gainScale));
     band.q.assign(clampQ(target.q));
     band.mix.assign(target.enabled ? 1.0f : 0.0f);
     band.designDirty = true;

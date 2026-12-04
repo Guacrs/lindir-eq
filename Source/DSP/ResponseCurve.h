@@ -98,18 +98,25 @@ inline float designedMagnitudeDb(const DesignedBand& designed, double frequency,
     for (int index = 0; index < designed.poleCount; ++index)
         magnitude *= poleMagnitude(designed.pole[index], frequency, sampleRate);
 
+    magnitude *= static_cast<double>(designed.makeup);
+
     if (magnitude < 1.0e-12)
         return -240.0f;
 
     return static_cast<float>(20.0 * std::log10(magnitude));
 }
 
-inline float bandMagnitudeDb(const BandTarget& band, double frequency, double sampleRate) noexcept
+inline float bandMagnitudeDb(const BandTarget& band, double frequency, double sampleRate, float gainScale = 1.0f) noexcept
 {
     if (! band.enabled || sampleRate < 1000.0)
         return 0.0f;
 
-    const DesignedBand designed = designBand(band.type, band.frequencyHz, band.gainDb, band.q, band.slopeIndex, sampleRate);
+    const DesignedBand designed = designBand(band.type,
+                                             band.frequencyHz,
+                                             scaledGainDb(band.gainDb, gainScale),
+                                             band.q,
+                                             band.slopeIndex,
+                                             sampleRate);
     return designedMagnitudeDb(designed, frequency, sampleRate);
 }
 
@@ -139,7 +146,7 @@ inline float soloMagnitudeDb(const BandTarget& band, double frequency, double sa
 // What the output does, in dB, relative to the input. Includes output trim.
 // A solo replaces the bank with that band's audition filter, matching EqBank.
 inline float compositeCurveDb(const BandTarget* bands, int count, float outputGainDb,
-                              double frequency, double sampleRate) noexcept
+                              double frequency, double sampleRate, float gainScale = 1.0f) noexcept
 {
     if (sampleRate < 1000.0)
         return outputGainDb;
@@ -152,7 +159,7 @@ inline float compositeCurveDb(const BandTarget* bands, int count, float outputGa
     float decibels = outputGainDb;
 
     for (int index = 0; index < count; ++index)
-        decibels += bandMagnitudeDb(bands[index], frequency, sampleRate);
+        decibels += bandMagnitudeDb(bands[index], frequency, sampleRate, gainScale);
 
     return decibels;
 }

@@ -119,6 +119,21 @@ public:
     }
 };
 
+class PluginEditor::Content : public juce::Component
+{
+public:
+    explicit Content(PluginEditor& owner)
+        : editor(owner)
+    {
+        setOpaque(true);
+    }
+
+    void paint(juce::Graphics& g) override { editor.paintContent(g); }
+
+private:
+    PluginEditor& editor;
+};
+
 PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     : AudioProcessorEditor(processorIn),
       processor(processorIn),
@@ -127,11 +142,14 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
       panel(processorIn)
 {
     setLookAndFeel(lookAndFeel.get());
+    setWantsKeyboardFocus(true);
+    content = std::make_unique<Content>(*this);
+    addAndMakeVisible(*content);
 
-    addAndMakeVisible(display);
-    addAndMakeVisible(panel);
+    content->addAndMakeVisible(display);
+    content->addAndMakeVisible(panel);
     display.onSelectionChanged = [this] (int index) { selectBand(index); };
-    panel.onDeleted = [this] { selectBand(-1); display.repaint(); };
+    panel.onDeleted = [this] { display.deleteSelection(); };
 
     analyzerBox.setJustificationType(juce::Justification::centredLeft);
     juce::StringArray analyzerNames;
@@ -140,37 +158,79 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
         analyzerNames.add(analyzerModeNames[index]);
 
     analyzerBox.addItemList(analyzerNames, 1);
-    addAndMakeVisible(analyzerBox);
+    content->addAndMakeVisible(analyzerBox);
     analyzerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::analyzer, analyzerBox);
+
+    rangeBox.addItemList(displayRangeNames(), 1);
+    content->addAndMakeVisible(rangeBox);
+    rangeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        processor.getState().apvts, ParameterIDs::displayRange, rangeBox);
+
+    scaleBox.addItemList(uiScaleNames(), 1);
+    content->addAndMakeVisible(scaleBox);
+    scaleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        processor.getState().apvts, ParameterIDs::uiScale, scaleBox);
+
+    snapButton.setClickingTogglesState(true);
+    snapButton.setButtonText("Snap");
+    content->addAndMakeVisible(snapButton);
+    snapAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::noteSnap, snapButton);
+
+    fullButton.setClickingTogglesState(true);
+    fullButton.setButtonText("Full");
+    content->addAndMakeVisible(fullButton);
+    fullAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::fullScreen, fullButton);
+
+    phaseButton.setClickingTogglesState(true);
+    phaseButton.setButtonText("Invert");
+    content->addAndMakeVisible(phaseButton);
+    phaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::phaseInvert, phaseButton);
 
     smallButton.setButtonText("S");
     mediumButton.setButtonText("M");
     largeButton.setButtonText("L");
-    smallButton.onClick = [this] { setSize(smallWidth, smallHeight); };
-    mediumButton.onClick = [this] { setSize(editorWidth, editorHeight); };
-    largeButton.onClick = [this] { setSize(largeWidth, largeHeight); };
-    addAndMakeVisible(smallButton);
-    addAndMakeVisible(mediumButton);
-    addAndMakeVisible(largeButton);
+    smallButton.onClick = [this] { setBaseSize(smallWidth, smallHeight); };
+    mediumButton.onClick = [this] { setBaseSize(editorWidth, editorHeight); };
+    largeButton.onClick = [this] { setBaseSize(largeWidth, largeHeight); };
+    content->addAndMakeVisible(smallButton);
+    content->addAndMakeVisible(mediumButton);
+    content->addAndMakeVisible(largeButton);
 
     outputSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     outputSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     outputSlider.setColour(juce::Slider::rotarySliderFillColourId, palette::copper);
     outputSlider.setColour(juce::Slider::rotarySliderOutlineColourId, palette::gridStrong);
     outputSlider.setColour(juce::Slider::thumbColourId, palette::ivory);
-    addAndMakeVisible(outputSlider);
+    content->addAndMakeVisible(outputSlider);
+
+    gainScaleSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    gainScaleSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    gainScaleSlider.setColour(juce::Slider::rotarySliderFillColourId, palette::band(2));
+    gainScaleSlider.setColour(juce::Slider::rotarySliderOutlineColourId, palette::gridStrong);
+    gainScaleSlider.setColour(juce::Slider::thumbColourId, palette::ivory);
+    content->addAndMakeVisible(gainScaleSlider);
+    gainScaleLabel.setText("100%", juce::dontSendNotification);
+    gainScaleLabel.setFont(juce::Font(11.0f));
+    gainScaleLabel.setColour(juce::Label::textColourId, palette::muted);
+    gainScaleLabel.setJustificationType(juce::Justification::centred);
+    content->addAndMakeVisible(gainScaleLabel);
+    gainScaleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        processor.getState().apvts, ParameterIDs::gainScale, gainScaleSlider);
     outputLabel.setText("0.0 dB", juce::dontSendNotification);
     outputLabel.setFont(juce::Font(11.0f));
     outputLabel.setColour(juce::Label::textColourId, palette::muted);
     outputLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(outputLabel);
+    content->addAndMakeVisible(outputLabel);
     outputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         processor.getState().apvts, ParameterIDs::outputGain, outputSlider);
 
     bypassButton.setClickingTogglesState(true);
     bypassButton.setButtonText("Bypass");
-    addAndMakeVisible(bypassButton);
+    content->addAndMakeVisible(bypassButton);
     bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::bypass, bypassButton);
 
@@ -198,12 +258,15 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     for (int index = 0; index < maxBands; ++index)
         processor.getState().apvts.addParameterListener(ParameterIDs::bandId(index, ParameterIDs::solo), this);
 
+    processor.getState().apvts.addParameterListener(ParameterIDs::uiScale, this);
+    processor.getState().apvts.addParameterListener(ParameterIDs::fullScreen, this);
+
+    applyingSize = true;
+    updateResizeLimits();
     applySavedSize();
     setResizable(true, true);
-    setResizeLimits(minimumWidth, minimumHeight, maximumWidth, maximumHeight);
+    applyingSize = false;
     persistSize = true;
-    processor.getState().apvts.state.setProperty("editorWidth", getWidth(), nullptr);
-    processor.getState().apvts.state.setProperty("editorHeight", getHeight(), nullptr);
     startTimerHz(30);
 }
 
@@ -215,19 +278,53 @@ PluginEditor::~PluginEditor()
     for (int index = 0; index < maxBands; ++index)
         processor.getState().apvts.removeParameterListener(ParameterIDs::bandId(index, ParameterIDs::solo), this);
 
+    processor.getState().apvts.removeParameterListener(ParameterIDs::uiScale, this);
+    processor.getState().apvts.removeParameterListener(ParameterIDs::fullScreen, this);
+
     setLookAndFeel(nullptr);
+}
+
+float PluginEditor::currentScale() const noexcept
+{
+    return std::max(1.0f, processor.getState().getUiScale());
+}
+
+void PluginEditor::updateResizeLimits()
+{
+    const float scale = currentScale();
+    setResizeLimits(juce::roundToInt(static_cast<float>(minimumWidth) * scale),
+                    juce::roundToInt(static_cast<float>(minimumHeight) * scale),
+                    juce::roundToInt(static_cast<float>(maximumWidth) * scale),
+                    juce::roundToInt(static_cast<float>(maximumHeight) * scale));
+}
+
+void PluginEditor::setBaseSize(int width, int height)
+{
+    applyingSize = true;
+    processor.getState().apvts.state.setProperty("editorWidth", width, nullptr);
+    processor.getState().apvts.state.setProperty("editorHeight", height, nullptr);
+
+    if (auto* parameter = dynamic_cast<juce::AudioParameterBool*>(processor.getState().apvts.getParameter(ParameterIDs::fullScreen)))
+        *parameter = false;
+
+    applyingSize = false;
+    applySavedSize();
 }
 
 void PluginEditor::applySavedSize()
 {
+    applyingSize = true;
+    updateResizeLimits();
     const auto& tree = processor.getState().apvts.state;
-    const int width = juce::jlimit(minimumWidth,
-                                   maximumWidth,
-                                   static_cast<int>(tree.getProperty("editorWidth", editorWidth)));
-    const int height = juce::jlimit(minimumHeight,
-                                    maximumHeight,
-                                    static_cast<int>(tree.getProperty("editorHeight", editorHeight)));
-    setSize(width, height);
+    const float scale = currentScale();
+    const int width = processor.getState().isFullScreen()
+                          ? maximumWidth
+                          : juce::jlimit(minimumWidth, maximumWidth, static_cast<int>(tree.getProperty("editorWidth", editorWidth)));
+    const int height = processor.getState().isFullScreen()
+                           ? maximumHeight
+                           : juce::jlimit(minimumHeight, maximumHeight, static_cast<int>(tree.getProperty("editorHeight", editorHeight)));
+    setSize(juce::roundToInt(static_cast<float>(width) * scale), juce::roundToInt(static_cast<float>(height) * scale));
+    applyingSize = false;
 }
 
 int PluginEditor::firstPlacedBand() const
@@ -241,12 +338,18 @@ int PluginEditor::firstPlacedBand() const
 
 void PluginEditor::selectBand(int index)
 {
-    display.setSelectedBand(index);
+    if (display.getSelectedBand() != index)
+        display.setSelectedBand(index);
+
     panel.setBand(index);
+    panel.setGroupCount(display.groupCount());
 }
 
 void PluginEditor::parameterChanged(const juce::String& parameterID, float newValue)
 {
+    if (! applyingSize && (parameterID == ParameterIDs::uiScale || parameterID == ParameterIDs::fullScreen))
+        applySavedSize();
+
     if (updatingSolo || newValue < 0.5f || ! parameterID.endsWith(".solo"))
         return;
 
@@ -273,14 +376,26 @@ void PluginEditor::timerCallback()
                         processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0);
     panel.refreshFromParameters();
     outputLabel.setText(juce::String(outputSlider.getValue(), 1) + " dB", juce::dontSendNotification);
+    gainScaleLabel.setText(juce::String(juce::roundToInt(gainScaleSlider.getValue())) + "%", juce::dontSendNotification);
     display.repaint();
+}
+
+bool PluginEditor::keyPressed(const juce::KeyPress& key)
+{
+    return display.keyPressed(key);
 }
 
 void PluginEditor::paint(juce::Graphics& g)
 {
     g.fillAll(palette::canvas);
+}
+
+void PluginEditor::paintContent(juce::Graphics& g)
+{
+    g.fillAll(palette::canvas);
     g.setColour(palette::card);
-    g.fillRect(0, 0, getWidth(), 58);
+    const int barWidth = content != nullptr ? content->getWidth() : getWidth();
+    g.fillRect(0, 0, barWidth, 58);
 
     g.setColour(palette::ivory);
     g.setFont(juce::Font(20.0f, juce::Font::bold));
@@ -296,29 +411,65 @@ void PluginEditor::paint(juce::Graphics& g)
 
 void PluginEditor::resized()
 {
-    if (persistSize && getWidth() > 0 && getHeight() > 0)
+    const float scale = currentScale();
+    int baseWidth = juce::roundToInt(static_cast<float>(getWidth()) / scale);
+    int baseHeight = juce::roundToInt(static_cast<float>(getHeight()) / scale);
+
+    if (processor.getState().isFullScreen())
     {
-        processor.getState().apvts.state.setProperty("editorWidth", getWidth(), nullptr);
-        processor.getState().apvts.state.setProperty("editorHeight", getHeight(), nullptr);
+        baseWidth = maximumWidth;
+        baseHeight = maximumHeight;
+    }
+    else if (persistSize && ! applyingSize && getWidth() > 0 && getHeight() > 0)
+    {
+        baseWidth = juce::jlimit(minimumWidth, maximumWidth, baseWidth);
+        baseHeight = juce::jlimit(minimumHeight, maximumHeight, baseHeight);
+        processor.getState().apvts.state.setProperty("editorWidth", baseWidth, nullptr);
+        processor.getState().apvts.state.setProperty("editorHeight", baseHeight, nullptr);
     }
 
-    auto bounds = getLocalBounds();
+    if (content != nullptr)
+    {
+        content->setBounds(0, 0, std::max(1, baseWidth), std::max(1, baseHeight));
+        content->setTransform(juce::AffineTransform::scale(scale));
+    }
+
+    layoutContent(std::max(1, baseWidth), std::max(1, baseHeight));
+}
+
+void PluginEditor::layoutContent(int width, int height)
+{
+    auto bounds = juce::Rectangle<int>(0, 0, width, height);
     auto bar = bounds.removeFromTop(58).reduced(8, 10);
-    bar.removeFromLeft(176);
+    bar.removeFromLeft(148);
 
-    analyzerBox.setBounds(bar.removeFromLeft(148).withSizeKeepingCentre(148, 28));
-    bar.removeFromLeft(12);
-    smallButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
+    analyzerBox.setBounds(bar.removeFromLeft(104).withSizeKeepingCentre(104, 28));
     bar.removeFromLeft(4);
-    mediumButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
+    rangeBox.setBounds(bar.removeFromLeft(58).withSizeKeepingCentre(58, 28));
     bar.removeFromLeft(4);
-    largeButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
+    snapButton.setBounds(bar.removeFromLeft(48).withSizeKeepingCentre(48, 28));
+    bar.removeFromLeft(4);
+    scaleBox.setBounds(bar.removeFromLeft(70).withSizeKeepingCentre(70, 28));
+    bar.removeFromLeft(4);
+    fullButton.setBounds(bar.removeFromLeft(44).withSizeKeepingCentre(44, 28));
+    bar.removeFromLeft(4);
+    phaseButton.setBounds(bar.removeFromLeft(54).withSizeKeepingCentre(54, 28));
 
-    bypassButton.setBounds(bar.removeFromRight(88).withSizeKeepingCentre(88, 28));
-    bar.removeFromRight(8);
-    auto outputArea = bar.removeFromRight(72);
+    bypassButton.setBounds(bar.removeFromRight(72).withSizeKeepingCentre(72, 28));
+    bar.removeFromRight(4);
+    auto outputArea = bar.removeFromRight(58);
     outputLabel.setBounds(outputArea.removeFromBottom(14));
     outputSlider.setBounds(outputArea);
+    bar.removeFromRight(4);
+    auto scaleArea = bar.removeFromRight(58);
+    gainScaleLabel.setBounds(scaleArea.removeFromBottom(14));
+    gainScaleSlider.setBounds(scaleArea);
+    bar.removeFromRight(6);
+    largeButton.setBounds(bar.removeFromRight(26).withSizeKeepingCentre(26, 28));
+    bar.removeFromRight(3);
+    mediumButton.setBounds(bar.removeFromRight(26).withSizeKeepingCentre(26, 28));
+    bar.removeFromRight(3);
+    smallButton.setBounds(bar.removeFromRight(26).withSizeKeepingCentre(26, 28));
 
     display.setBounds(bounds.reduced(6, 4));
 

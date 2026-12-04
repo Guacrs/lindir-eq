@@ -16,6 +16,7 @@ public:
     explicit BandPanel(LindirEQAudioProcessor&);
 
     void setBand(int index);
+    void setGroupCount(int count);
     int getBand() const noexcept { return band; }
     void refreshFromParameters();
 
@@ -30,6 +31,7 @@ private:
 
     LindirEQAudioProcessor& processor;
     int band = -1;
+    int groupExtra = 0;
 
     juce::Label title;
     juce::Label frequencyLabel;

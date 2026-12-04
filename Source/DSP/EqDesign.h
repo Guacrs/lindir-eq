@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 
 namespace lindir
 {
@@ -27,7 +28,7 @@ namespace lindir
 
 inline constexpr int maxBands = 24;
 inline constexpr int maxSvfSections = 16;
-inline constexpr int maxPoleSections = 2;
+inline constexpr int maxPoleSections = 12;
 
 enum class EqType
 {
@@ -39,11 +40,15 @@ enum class EqType
     notch,
     tilt,
     bandPass,
+    flatTilt,
+    allPass,
     count
 };
 
-inline constexpr int slopeDbPerOctave[] = { 6, 12, 18, 24, 30, 36, 48, 72, 96 };
-inline constexpr int slopeChoiceCount = 9;
+// The last entry is the brickwall cut: a very high Butterworth order.
+inline constexpr int slopeDbPerOctave[] = { 6, 12, 18, 24, 30, 36, 48, 72, 96, 192 };
+inline constexpr int slopeChoiceCount = 10;
+inline constexpr int brickwallSlopeDb = 192;
 inline constexpr float butterworthQ = 0.7071067811865476f;
 
 inline constexpr float minimumFrequencyHz = 10.0f;
@@ -101,7 +106,14 @@ struct DesignedBand
     SvfCoeff svf[maxSvfSections] {};
     int poleCount = 0;
     PoleCoeff pole[maxPoleSections] {};
+    float makeup = 1.0f;
 };
+
+// Gain scale is a multiplier. 1 leaves every band gain as written.
+inline float scaledGainDb(float gainDb, float gainScale) noexcept
+{
+    return std::max(minimumGainDb, std::min(maximumGainDb, gainDb * gainScale));
+}
 
 inline int slopeDbForIndex(int index) noexcept
 {
@@ -240,6 +252,86 @@ inline SvfCoeff notchCoeff(double g, double q)
     return coeff;
 }
 
+inline SvfCoeff allPassCoeff(double g, double q)
+{
+    const double k = 1.0 / q;
+    SvfCoeff coeff;
+    coeff.g = static_cast<float>(g);
+    coeff.k = static_cast<float>(k);
+    coeff.m0 = 1.0f;
+    coeff.m1 = static_cast<float>(-2.0 * k);
+    coeff.m2 = 0.0f;
+    return coeff;
+}
+
+inline double onePoleLinearMagnitude(const PoleCoeff& coeff, double frequency, double sampleRate)
+{
+    const double nyquist = sampleRate * 0.49;
+    const double hz = std::max(1.0, std::min(nyquist, frequency));
+    const double omega = 6.28318530717958647692 * hz / sampleRate;
+    const std::complex<double> z = std::polar(1.0, omega);
+    const double g = static_cast<double>(coeff.g);
+    const double alpha = (1.0 - g) / (1.0 + g);
+    const double beta = (2.0 * g) / (1.0 + g);
+    const std::complex<double> denom = z - alpha;
+
+    if (std::abs(denom) < 1.0e-18)
+        return 1.0;
+
+    const std::complex<double> state = beta / denom;
+    const std::complex<double> lowpass = (g * (1.0 - state)) / (1.0 + g) + state;
+    const double shelf = static_cast<double>(coeff.linearGain);
+    std::complex<double> response = lowpass;
+
+    switch (coeff.kind)
+    {
+        case PoleKind::lowpass:
+            response = lowpass;
+            break;
+        case PoleKind::highpass:
+            response = 1.0 - lowpass;
+            break;
+        case PoleKind::lowShelf:
+            response = 1.0 + (shelf - 1.0) * lowpass;
+            break;
+        case PoleKind::highShelf:
+            response = 1.0 + (shelf - 1.0) * (1.0 - lowpass);
+            break;
+    }
+
+    return std::abs(response);
+}
+
+// A straight slope on the log-frequency axis, pivoted so the band frequency
+// stays at 0 dB. Low shelves one octave apart add up to that slope.
+inline void appendFlatTilt(DesignedBand& designed, double pivotHz, double dbPerOctave, double sampleRate)
+{
+    constexpr int sections = 10;
+    const double fStart = 30.0;
+    const double fEnd = std::min(16000.0, sampleRate * 0.45);
+    const double octaves = std::log(fEnd / fStart) / std::log(2.0);
+    const double stepDb = sections > 0 ? -dbPerOctave * (octaves / static_cast<double>(sections)) : 0.0;
+
+    for (int index = 0; index < sections; ++index)
+    {
+        const double fraction = sections == 1 ? 0.5 : static_cast<double>(index) / static_cast<double>(sections - 1);
+        const double hz = fStart * std::pow(fEnd / fStart, fraction);
+        PoleCoeff pole;
+        pole.g = static_cast<float>(cutoffWarp(hz, sampleRate));
+        pole.kind = PoleKind::lowShelf;
+        pole.linearGain = static_cast<float>(std::exp(stepDb * (2.302585092994046 / 20.0)));
+        appendPole(designed, pole);
+    }
+
+    double magnitude = 1.0;
+
+    for (int index = 0; index < designed.poleCount; ++index)
+        magnitude *= onePoleLinearMagnitude(designed.pole[index], pivotHz, sampleRate);
+
+    if (magnitude > 1.0e-8)
+        designed.makeup = static_cast<float>(1.0 / magnitude);
+}
+
 inline SvfCoeff bandPassCoeff(double g, double q, double gainDb)
 {
     const double k = 1.0 / q;
@@ -368,6 +460,14 @@ inline DesignedBand designBand(EqType type, float frequencyHz, float gainDb, flo
 
         case EqType::bandPass:
             detail::appendSvf(designed, detail::bandPassCoeff(g, q, gain));
+            break;
+
+        case EqType::flatTilt:
+            detail::appendFlatTilt(designed, frequency, gain, sampleRate);
+            break;
+
+        case EqType::allPass:
+            detail::appendSvf(designed, detail::allPassCoeff(g, q));
             break;
 
         case EqType::count:

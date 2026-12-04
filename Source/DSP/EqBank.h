@@ -19,6 +19,7 @@ public:
     void prepare(double sampleRate, int samplesPerBlock);
     void reset() noexcept;
     void setTarget(int index, const BandTarget& target) noexcept;
+    void setGainScale(float scale) noexcept { gainScale = scale; }
     void snapTargets() noexcept;
     void process(juce::AudioBuffer<float>& buffer) noexcept;
 
@@ -93,6 +94,7 @@ private:
     };
 
     Band bands[maxBands];
+    float gainScale = 1.0f;
     double sampleRate = 48000.0;
     bool prepared = false;
     int activeSolo = -1;
