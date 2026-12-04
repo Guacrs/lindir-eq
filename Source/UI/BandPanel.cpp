@@ -1,0 +1,246 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "BandPanel.h"
+
+#include "BandEdit.h"
+#include "UiPalette.h"
+
+namespace lindir
+{
+namespace
+{
+void styleKnob(juce::Slider& slider, const juce::String& suffix, int decimals)
+{
+    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 84, 18);
+    slider.setNumDecimalPlacesToDisplay(decimals);
+    slider.setTextValueSuffix(suffix);
+    slider.setColour(juce::Slider::rotarySliderFillColourId, palette::copper);
+    slider.setColour(juce::Slider::rotarySliderOutlineColourId, palette::gridStrong);
+    slider.setColour(juce::Slider::thumbColourId, palette::ivory);
+    slider.setColour(juce::Slider::textBoxTextColourId, palette::ivory);
+    slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+}
+
+void styleCaption(juce::Label& label, const juce::String& text)
+{
+    label.setText(text, juce::dontSendNotification);
+    label.setFont(juce::Font(12.0f));
+    label.setColour(juce::Label::textColourId, palette::muted);
+    label.setJustificationType(juce::Justification::centred);
+}
+} // namespace
+
+BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
+    : processor(processorIn)
+{
+    setOpaque(false);
+
+    title.setFont(juce::Font(16.0f, juce::Font::bold));
+    title.setColour(juce::Label::textColourId, palette::ivory);
+    title.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(title);
+
+    styleCaption(frequencyLabel, "Freq");
+    styleCaption(gainLabel, "Gain");
+    styleCaption(qLabel, "Q");
+    addAndMakeVisible(frequencyLabel);
+    addAndMakeVisible(gainLabel);
+    addAndMakeVisible(qLabel);
+
+    styleKnob(frequencySlider, " Hz", 0);
+    styleKnob(gainSlider, " dB", 1);
+    styleKnob(qSlider, "", 2);
+    addAndMakeVisible(frequencySlider);
+    addAndMakeVisible(gainSlider);
+    addAndMakeVisible(qSlider);
+    addAndMakeVisible(typeBox);
+    addAndMakeVisible(slopeBox);
+
+    bypassButton.setClickingTogglesState(true);
+    bypassButton.setButtonText("Bypass");
+    bypassButton.onClick = [this]
+    {
+        if (band >= 0)
+            setBandEnabled(processor.getState(), band, ! bypassButton.getToggleState());
+    };
+    soloButton.setClickingTogglesState(true);
+    soloButton.setButtonText("Solo");
+    deleteButton.setButtonText("Delete");
+    deleteButton.onClick = [this]
+    {
+        if (band < 0)
+            return;
+
+        const int removed = band;
+        deleteBand(processor.getState(), removed);
+
+        if (onDeleted != nullptr)
+            onDeleted();
+    };
+
+    addAndMakeVisible(bypassButton);
+    addAndMakeVisible(soloButton);
+    addAndMakeVisible(deleteButton);
+    setVisible(false);
+}
+
+void BandPanel::clearAttachments()
+{
+    typeAttachment.reset();
+    slopeAttachment.reset();
+    frequencyAttachment.reset();
+    gainAttachment.reset();
+    qAttachment.reset();
+    soloAttachment.reset();
+    typeBox.clear();
+    slopeBox.clear();
+}
+
+void BandPanel::bind(int index)
+{
+    clearAttachments();
+    typeBox.addItemList(eqTypeNameList(), 1);
+    slopeBox.addItemList(slopeNameList(), 1);
+
+    auto& apvts = processor.getState().apvts;
+    typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::type), typeBox);
+    slopeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::slope), slopeBox);
+    frequencyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::frequency), frequencySlider);
+    gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::gain), gainSlider);
+    qAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::q), qSlider);
+    soloAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::solo), soloButton);
+
+    frequencySlider.textFromValueFunction = [] (double value)
+    {
+        const float hz = static_cast<float>(value);
+
+        if (hz >= 1000.0f)
+            return juce::String(hz / 1000.0f, hz >= 10000.0f ? 1 : 2) + " kHz";
+
+        return juce::String(juce::roundToInt(hz)) + " Hz";
+    };
+    frequencySlider.valueFromTextFunction = [] (const juce::String& text)
+    {
+        const auto lower = text.trim().toLowerCase();
+        const double number = lower.getDoubleValue();
+        return lower.contains("k") ? number * 1000.0 : number;
+    };
+    frequencySlider.setTextValueSuffix({});
+
+    gainSlider.textFromValueFunction = [] (double value)
+    {
+        const juce::String digits(value, 1);
+        return (value >= 0.0 ? "+" : "") + digits + " dB";
+    };
+    gainSlider.valueFromTextFunction = [] (const juce::String& text)
+    {
+        return text.trim().getDoubleValue();
+    };
+    gainSlider.setTextValueSuffix({});
+
+    qSlider.textFromValueFunction = [] (double value)
+    {
+        return juce::String(value, 2);
+    };
+    qSlider.setTextValueSuffix({});
+
+    frequencySlider.updateText();
+    gainSlider.updateText();
+    qSlider.updateText();
+}
+
+void BandPanel::setBand(int index)
+{
+    if (index < 0 || index >= maxBands)
+    {
+        band = -1;
+        clearAttachments();
+        setVisible(false);
+        return;
+    }
+
+    const bool changed = band != index;
+    band = index;
+    title.setText("Band " + juce::String(index + 1), juce::dontSendNotification);
+
+    if (changed)
+        bind(index);
+
+    setVisible(true);
+    refreshFromParameters();
+    repaint();
+}
+
+void BandPanel::refreshFromParameters()
+{
+    if (band < 0)
+        return;
+
+    const bool enabled = processor.getState().bandTarget(band).enabled;
+    bypassButton.setToggleState(! enabled, juce::dontSendNotification);
+    repaint();
+}
+
+void BandPanel::paint(juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat();
+    g.setColour(palette::card.withAlpha(0.96f));
+    g.fillRoundedRectangle(bounds, 10.0f);
+
+    const juce::Colour accent = band >= 0 ? palette::band(band) : palette::copper;
+    g.setColour(accent);
+    g.fillRoundedRectangle(bounds.getX(), bounds.getY(), bounds.getWidth(), 4.0f, 1.0f);
+    g.setColour(palette::gridStrong.withAlpha(0.7f));
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 10.0f, 1.0f);
+
+    if (band >= 0 && processor.getState().bandTarget(band).solo)
+    {
+        g.setColour(palette::solo);
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText("SOLO  ·  this band only",
+                   getLocalBounds().removeFromBottom(18).reduced(12, 0),
+                   juce::Justification::centredLeft,
+                   false);
+    }
+}
+
+void BandPanel::resized()
+{
+    auto area = getLocalBounds().reduced(12, 10);
+    title.setBounds(area.removeFromTop(24));
+    area.removeFromTop(6);
+
+    auto selectors = area.removeFromTop(28);
+    typeBox.setBounds(selectors.removeFromLeft(selectors.getWidth() * 55 / 100).reduced(0, 1));
+    selectors.removeFromLeft(6);
+    slopeBox.setBounds(selectors.reduced(0, 1));
+    area.removeFromTop(4);
+
+    auto captions = area.removeFromTop(16);
+    auto knobs = area.removeFromTop(100);
+    const int column = knobs.getWidth() / 3;
+    frequencyLabel.setBounds(captions.removeFromLeft(column));
+    gainLabel.setBounds(captions.removeFromLeft(column));
+    qLabel.setBounds(captions);
+    frequencySlider.setBounds(knobs.removeFromLeft(column));
+    gainSlider.setBounds(knobs.removeFromLeft(column));
+    qSlider.setBounds(knobs);
+
+    area.removeFromTop(4);
+    auto buttons = area.removeFromTop(28);
+    const int buttonWidth = buttons.getWidth() / 3;
+    bypassButton.setBounds(buttons.removeFromLeft(buttonWidth).reduced(2, 0));
+    soloButton.setBounds(buttons.removeFromLeft(buttonWidth).reduced(2, 0));
+    deleteButton.setBounds(buttons.reduced(2, 0));
+}
+
+} // namespace lindir

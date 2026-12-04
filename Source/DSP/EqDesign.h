@@ -61,7 +61,15 @@ struct BandTarget
     float gainDb = 0.0f;
     float q = 1.0f;
     int slopeIndex = 1;
+    bool solo = false;
 };
+
+// Band-pass audition is wide enough to hear the band's region and narrow
+// enough that a very high Q does not turn the solo into a click.
+inline float auditionQ(float q) noexcept
+{
+    return std::max(0.5f, std::min(8.0f, q));
+}
 
 struct SvfCoeff
 {

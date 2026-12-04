@@ -21,6 +21,7 @@ public:
 
     float getOutputGainDb() const noexcept;
     bool isBypassed() const noexcept;
+    AnalyzerMode getAnalyzerMode() const noexcept;
     BandTarget bandTarget(int index) const noexcept;
 
     juce::ValueTree copyState();
@@ -37,10 +38,12 @@ private:
         std::atomic<float>* gain = nullptr;
         std::atomic<float>* q = nullptr;
         std::atomic<float>* slope = nullptr;
+        std::atomic<float>* solo = nullptr;
     };
 
     std::atomic<float>* outputGainDb = nullptr;
     std::atomic<float>* bypass = nullptr;
+    std::atomic<float>* analyzer = nullptr;
     BandParameters bands[maxBands] {};
 };
 

@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirEQ
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Lindir EQ"
     LANGUAGES C CXX)
 
@@ -34,9 +34,12 @@ FetchContent_MakeAvailable(Catch2)
 add_library(LindirEQCore STATIC
     Source/DSP/OutputGain.cpp
     Source/DSP/EqBank.cpp
+    Source/DSP/SpectrumTap.cpp
     Source/State/PluginState.cpp
     Source/PluginProcessor.cpp
-    Source/UI/PluginEditor.cpp)
+    Source/UI/PluginEditor.cpp
+    Source/UI/EqDisplay.cpp
+    Source/UI/BandPanel.cpp)
 
 target_include_directories(LindirEQCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Source")
 
@@ -125,7 +128,30 @@ else()
     message(STATUS "Lindir EQ Audio Unit is built on macOS only. Configuring the unit tests.")
 endif()
 
-add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp)
+juce_add_console_app(LindirScreenshot
+    PRODUCT_NAME "LindirScreenshot"
+    COMPANY_NAME "Guacrs"
+    BUNDLE_ID com.guacrs.lindireq.screenshot
+    PLUGIN_MANUFACTURER_CODE Guac
+    PLUGIN_CODE Shot
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+target_sources(LindirScreenshot PRIVATE tools/RenderEditor.cpp)
+
+target_compile_definitions(LindirScreenshot
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=1)
+
+target_link_libraries(LindirScreenshot
+    PRIVATE
+        LindirEQCore
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE

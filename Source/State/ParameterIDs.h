@@ -26,6 +26,8 @@ inline constexpr const char* frequency = "freq";
 inline constexpr const char* gain = "gain";
 inline constexpr const char* q = "q";
 inline constexpr const char* slope = "slope";
+inline constexpr const char* solo = "solo";
+inline constexpr const char* analyzer = "analyzer";
 
 inline juce::String bandId(int index, const char* field)
 {
@@ -33,7 +35,18 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 2;
+inline constexpr int stateSchemaVersion = 3;
+
+inline constexpr const char* analyzerModeNames[] = { "Off", "Pre", "Post", "Pre + Post" };
+inline constexpr int analyzerModeCount = 4;
+
+enum class AnalyzerMode
+{
+    off = 0,
+    pre,
+    post,
+    both
+};
 
 inline constexpr const char* eqTypeNames[] = {
     "Bell",

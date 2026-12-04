@@ -4,6 +4,7 @@
 #pragma once
 
 #include "DSP/SignalPath.h"
+#include "DSP/SpectrumTap.h"
 #include "State/PluginState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -46,6 +47,8 @@ public:
 
     PluginState& getState() noexcept { return state; }
     const PluginState& getState() const noexcept { return state; }
+    SpectrumTap& getSpectrum() noexcept { return spectrum; }
+    const SpectrumTap& getSpectrum() const noexcept { return spectrum; }
 
 private:
     void syncOutputGain(bool snap) noexcept;
@@ -53,6 +56,7 @@ private:
 
     PluginState state;
     SignalPath signalPath;
+    SpectrumTap spectrum;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LindirEQAudioProcessor)
 };

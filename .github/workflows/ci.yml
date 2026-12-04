@@ -133,6 +133,31 @@ jobs:
             find dist/audio-previews -print
             exit 1
           fi
+
+      - name: Render editor screenshot
+        run: |
+          set -euo pipefail
+
+          set +o pipefail
+          SHOT=$(find build -type f -name LindirScreenshot -not -path '*.dSYM/*' -print | head -n 1)
+          set -o pipefail
+
+          if [[ -z "${SHOT}" ]]; then
+            echo "LindirScreenshot was not built"
+            find build -name 'LindirScreenshot*' -print
+            exit 1
+          fi
+
+          codesign --force --sign - "${SHOT}"
+          mkdir -p dist
+          "${SHOT}" dist/LindirEQ-editor.png
+          cp dist/LindirEQ-editor.png dist/audio-previews/editor.png
+          png_count=$(find dist/audio-previews -name '*.png' | wc -l | tr -d ' ')
+          if [[ "${png_count}" -ne 11 ]]; then
+            echo "Expected 10 response PNGs plus editor.png, found ${png_count}"
+            find dist/audio-previews -print
+            exit 1
+          fi
           ditto -c -k --keepParent dist/audio-previews dist/LindirEQ-audio-previews.zip
           unzip -l dist/LindirEQ-audio-previews.zip
 
@@ -149,6 +174,14 @@ jobs:
         with:
           name: LindirEQ-audio-previews
           path: dist/LindirEQ-audio-previews.zip
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload editor screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: LindirEQ-editor
+          path: dist/LindirEQ-editor.png
           if-no-files-found: error
           retention-days: 90
 
@@ -173,6 +206,12 @@ jobs:
           name: LindirEQ-audio-previews
           path: dist
 
+      - name: Download editor screenshot
+        uses: actions/download-artifact@v7
+        with:
+          name: LindirEQ-editor
+          path: dist
+
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
@@ -180,6 +219,7 @@ jobs:
           files: |
             dist/LindirEQ-AU.zip
             dist/LindirEQ-audio-previews.zip
+            dist/LindirEQ-editor.png
           body: |
             Personal-use Lindir EQ Audio Unit.
 
@@ -187,6 +227,8 @@ jobs:
 
             `LindirEQ-AU.zip` is the plug-in. Unzip and copy `Lindir EQ.component` into `~/Library/Audio/Plug-Ins/Components`, then rescan plug-ins in Logic Pro.
 
-            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit, plus a frequency-response PNG for each preset. Presets cover output gain, bypass, a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a 3 kHz notch, a tilt, and a five-band mix.
+            `LindirEQ-audio-previews.zip` is a synthetic 48 kHz stereo 24-bit source rendered through that Audio Unit, a frequency-response PNG for each preset, and `editor.png`, a headless render of the graphic editor with a five-band demo curve. Presets cover output gain, bypass, a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a 3 kHz notch, a tilt, and a five-band mix.
+
+            `LindirEQ-editor.png` is that same editor screenshot on its own.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

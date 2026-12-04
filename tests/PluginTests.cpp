@@ -187,7 +187,7 @@ TEST_CASE("State round-trips through getStateInformation")
     REQUIRE(maxAbsDiff(gained, gainedExpected) < 1.0e-4f);
 }
 
-TEST_CASE("Placeholder editor constructs")
+TEST_CASE("Graphic editor constructs")
 {
     lindir::LindirEQAudioProcessor processor;
     REQUIRE(processor.hasEditor());
@@ -196,6 +196,30 @@ TEST_CASE("Placeholder editor constructs")
     REQUIRE(editor != nullptr);
     REQUIRE(editor->getWidth() == lindir::PluginEditor::editorWidth);
     REQUIRE(editor->getHeight() == lindir::PluginEditor::editorHeight);
+}
+
+TEST_CASE("Editor size round-trips with the session")
+{
+    lindir::LindirEQAudioProcessor processor;
+
+    {
+        const std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        editor->setSize(1000, 640);
+        REQUIRE(editor->getWidth() == 1000);
+        REQUIRE(editor->getHeight() == 640);
+    }
+
+    const std::unique_ptr<juce::AudioProcessorEditor> again(processor.createEditor());
+    REQUIRE(again->getWidth() == 1000);
+    REQUIRE(again->getHeight() == 640);
+
+    juce::MemoryBlock stored;
+    processor.getStateInformation(stored);
+    lindir::LindirEQAudioProcessor restored;
+    restored.setStateInformation(stored.getData(), static_cast<int>(stored.getSize()));
+    const std::unique_ptr<juce::AudioProcessorEditor> restoredEditor(restored.createEditor());
+    REQUIRE(restoredEditor->getWidth() == 1000);
+    REQUIRE(restoredEditor->getHeight() == 640);
 }
 
 TEST_CASE("Reported latency is zero")

@@ -11,6 +11,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
 {
     outputGainDb = apvts.getRawParameterValue(ParameterIDs::outputGain);
     bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
+    analyzer = apvts.getRawParameterValue(ParameterIDs::analyzer);
 
     for (int index = 0; index < maxBands; ++index)
     {
@@ -20,6 +21,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
         bands[index].gain = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::gain));
         bands[index].q = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::q));
         bands[index].slope = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::slope));
+        bands[index].solo = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::solo));
     }
 }
 
@@ -38,6 +40,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         juce::ParameterID { ParameterIDs::bypass, 1 },
         "Bypass",
         false));
+
+    juce::StringArray analyzerNames;
+
+    for (int index = 0; index < analyzerModeCount; ++index)
+        analyzerNames.add(analyzerModeNames[index]);
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::analyzer, 1 },
+        "Analyzer",
+        analyzerNames,
+        static_cast<int>(AnalyzerMode::both)));
 
     const auto frequencyRange = juce::NormalisableRange<float> {
         minimumFrequencyHz,
@@ -116,6 +129,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             label + "Slope",
             slopeNames,
             slopeIndexForDb(12)));
+
+        parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::solo), 1 },
+            label + "Solo",
+            false));
     }
 
     return { parameters.begin(), parameters.end() };
@@ -151,7 +169,19 @@ BandTarget PluginState::bandTarget(int index) const noexcept
     if (band.slope != nullptr)
         target.slopeIndex = juce::jlimit(0, slopeChoiceCount - 1, juce::roundToInt(band.slope->load()));
 
+    if (band.solo != nullptr)
+        target.solo = band.solo->load() >= 0.5f;
+
     return target;
+}
+
+AnalyzerMode PluginState::getAnalyzerMode() const noexcept
+{
+    if (analyzer == nullptr)
+        return AnalyzerMode::both;
+
+    const int index = juce::jlimit(0, analyzerModeCount - 1, juce::roundToInt(analyzer->load()));
+    return static_cast<AnalyzerMode>(index);
 }
 
 float PluginState::getOutputGainDb() const noexcept

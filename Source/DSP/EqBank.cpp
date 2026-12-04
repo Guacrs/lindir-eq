@@ -131,11 +131,13 @@ void EqBank::setTarget(int index, const BandTarget& target) noexcept
     band.target.type = target.type;
     band.target.slopeIndex = target.slopeIndex;
     band.target.enabled = target.enabled;
+    band.target.solo = target.solo;
     band.frequency.assign(std::max(minimumFrequencyHz, std::min(maximumFrequencyHz, target.frequencyHz)));
     band.gain.assign(std::max(minimumGainDb, std::min(maximumGainDb, target.gainDb)));
     band.q.assign(clampQ(target.q));
     band.mix.assign(target.enabled ? 1.0f : 0.0f);
     band.designDirty = true;
+    auditionDirty = true;
 }
 
 void EqBank::snapTargets() noexcept
@@ -166,6 +168,29 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
 
     for (int channel = 0; channel < channels; ++channel)
         channelData[channel] = buffer.getWritePointer(channel);
+
+    int soloIndex = -1;
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        if (bands[index].target.solo)
+        {
+            soloIndex = index;
+            break;
+        }
+    }
+
+    if (soloIndex != activeSolo)
+    {
+        activeSolo = soloIndex;
+        auditionDirty = true;
+
+        for (int channel = 0; channel < maxChannels; ++channel)
+        {
+            audition1[channel] = 0.0f;
+            audition2[channel] = 0.0f;
+        }
+    }
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -198,6 +223,40 @@ void EqBank::process(juce::AudioBuffer<float>& buffer) noexcept
                 band.redesign(sampleRate);
 
             anyActive = true;
+        }
+
+        if (activeSolo >= 0)
+        {
+            auto& soloBand = bands[activeSolo];
+
+            if (auditionDirty || soloBand.frequency.moving || soloBand.q.moving)
+            {
+                const DesignedBand designed = designBand(EqType::bandPass,
+                                                        soloBand.frequency.value,
+                                                        0.0f,
+                                                        auditionQ(soloBand.q.value),
+                                                        1,
+                                                        sampleRate);
+
+                if (designed.svfCount > 0)
+                    audition = designed.svf[0];
+
+                auditionDirty = false;
+            }
+
+            for (int channel = 0; channel < channels; ++channel)
+            {
+                channelData[channel][sample] = tickSvf(audition1[channel],
+                                                       audition2[channel],
+                                                       channelData[channel][sample],
+                                                       audition.g,
+                                                       audition.k,
+                                                       audition.m0,
+                                                       audition.m1,
+                                                       audition.m2);
+            }
+
+            continue;
         }
 
         if (! anyActive)

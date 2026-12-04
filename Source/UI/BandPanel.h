@@ -1,0 +1,57 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include "PluginProcessor.h"
+
+#include <functional>
+
+namespace lindir
+{
+
+class BandPanel : public juce::Component
+{
+public:
+    explicit BandPanel(LindirEQAudioProcessor&);
+
+    void setBand(int index);
+    int getBand() const noexcept { return band; }
+    void refreshFromParameters();
+
+    std::function<void()> onDeleted;
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void clearAttachments();
+    void bind(int index);
+
+    LindirEQAudioProcessor& processor;
+    int band = -1;
+
+    juce::Label title;
+    juce::Label frequencyLabel;
+    juce::Label gainLabel;
+    juce::Label qLabel;
+    juce::ComboBox typeBox;
+    juce::ComboBox slopeBox;
+    juce::Slider frequencySlider;
+    juce::Slider gainSlider;
+    juce::Slider qSlider;
+    juce::TextButton bypassButton;
+    juce::TextButton soloButton;
+    juce::TextButton deleteButton;
+
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> typeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> slopeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> frequencyAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> qAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> soloAttachment;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BandPanel)
+};
+
+} // namespace lindir

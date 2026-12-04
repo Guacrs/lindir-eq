@@ -3,20 +3,36 @@
 
 #include "PluginEditor.h"
 
+#include "BandEdit.h"
+#include "UiPalette.h"
+
 namespace lindir
 {
-namespace
-{
-const juce::Colour panelColour { 0xff14161c };
-const juce::Colour cardColour { 0xff1e222b };
-const juce::Colour textColour { 0xfff3efe6 };
-const juce::Colour mutedTextColour { 0xffa7a093 };
-const juce::Colour accentColour { 0xffd08a3e };
-const juce::Colour trackColour { 0xff3a4050 };
 
-class PlaceholderLookAndFeel : public juce::LookAndFeel_V4
+class PluginEditor::LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
+    LookAndFeel()
+    {
+        setColour(juce::ComboBox::backgroundColourId, palette::plot);
+        setColour(juce::ComboBox::textColourId, palette::ivory);
+        setColour(juce::ComboBox::outlineColourId, palette::gridStrong);
+        setColour(juce::ComboBox::arrowColourId, palette::muted);
+        setColour(juce::PopupMenu::backgroundColourId, palette::card);
+        setColour(juce::PopupMenu::textColourId, palette::ivory);
+        setColour(juce::PopupMenu::highlightedBackgroundColourId, palette::copper.withAlpha(0.45f));
+        setColour(juce::PopupMenu::highlightedTextColourId, palette::canvas);
+        setColour(juce::TextButton::buttonColourId, palette::plot);
+        setColour(juce::TextButton::buttonOnColourId, palette::copper);
+        setColour(juce::TextButton::textColourOffId, palette::ivory);
+        setColour(juce::TextButton::textColourOnId, palette::canvas);
+        setColour(juce::Label::textColourId, palette::ivory);
+        setColour(juce::Slider::textBoxTextColourId, palette::ivory);
+        setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+        setColour(juce::ResizableWindow::backgroundColourId, palette::canvas);
+    }
+
     void drawRotarySlider(juce::Graphics& g,
                           int x,
                           int y,
@@ -31,11 +47,11 @@ public:
                                              static_cast<float>(y),
                                              static_cast<float>(width),
                                              static_cast<float>(height))
-                          .reduced(8.0f);
+                          .reduced(6.0f);
         const float radius = juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.5f;
         const auto centre = bounds.getCentre();
         const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
-        const float thickness = juce::jmax(4.0f, radius * 0.14f);
+        const float thickness = juce::jmax(3.0f, radius * 0.16f);
         const float arcRadius = radius - thickness;
 
         juce::Path track;
@@ -43,16 +59,13 @@ public:
         g.setColour(slider.findColour(juce::Slider::rotarySliderOutlineColourId));
         g.strokePath(track, juce::PathStrokeType(thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        if (sliderPos > 0.0f)
-        {
-            juce::Path value;
-            value.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, rotaryStartAngle, angle, true);
-            g.setColour(slider.findColour(juce::Slider::rotarySliderFillColourId));
-            g.strokePath(value, juce::PathStrokeType(thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
+        juce::Path value;
+        value.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, rotaryStartAngle, angle, true);
+        g.setColour(slider.findColour(juce::Slider::rotarySliderFillColourId));
+        g.strokePath(value, juce::PathStrokeType(thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         juce::Path pointer;
-        pointer.addRoundedRectangle(-1.6f, -radius * 0.62f, 3.2f, radius * 0.42f, 1.4f);
+        pointer.addRoundedRectangle(-1.4f, -radius * 0.58f, 2.8f, radius * 0.38f, 1.2f);
         g.setColour(slider.findColour(juce::Slider::thumbColourId));
         g.fillPath(pointer, juce::AffineTransform::rotation(angle).translated(centre));
     }
@@ -66,185 +79,255 @@ public:
         auto colour = backgroundColour;
 
         if (shouldDrawButtonAsDown)
-            colour = colour.darker(0.12f);
-        else if (shouldDrawButtonAsHighlighted)
             colour = colour.brighter(0.08f);
+        else if (shouldDrawButtonAsHighlighted)
+            colour = colour.brighter(0.12f);
 
         g.setColour(colour);
-        g.fillRoundedRectangle(button.getLocalBounds().toFloat().reduced(0.5f), 7.0f);
+        g.fillRoundedRectangle(button.getLocalBounds().toFloat().reduced(0.5f), 6.0f);
+    }
+
+    void drawComboBox(juce::Graphics& g, int width, int height, bool, int, int, int, int, juce::ComboBox& box) override
+    {
+        auto bounds = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+        g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
+        g.fillRoundedRectangle(bounds, 6.0f);
+        g.setColour(box.findColour(juce::ComboBox::outlineColourId));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 6.0f, 1.0f);
+
+        juce::Path arrow;
+        const float arrowX = static_cast<float>(width) - 16.0f;
+        const float arrowY = static_cast<float>(height) * 0.5f;
+        arrow.startNewSubPath(arrowX - 4.0f, arrowY - 2.0f);
+        arrow.lineTo(arrowX, arrowY + 3.0f);
+        arrow.lineTo(arrowX + 4.0f, arrowY - 2.0f);
+        g.setColour(box.findColour(juce::ComboBox::arrowColourId));
+        g.strokePath(arrow, juce::PathStrokeType(1.4f));
+    }
+
+    void drawCornerResizer(juce::Graphics& g, int width, int height, bool isMouseOver, bool) override
+    {
+        g.setColour(palette::muted.withAlpha(isMouseOver ? 0.9f : 0.45f));
+        const float x = static_cast<float>(width);
+        const float y = static_cast<float>(height);
+
+        for (int step = 0; step < 3; ++step)
+        {
+            const float offset = 5.0f + static_cast<float>(step) * 4.0f;
+            g.drawLine(x - offset, y - 2.0f, x - 2.0f, y - offset, 1.2f);
+        }
     }
 };
 
-void styleSlider(juce::Slider& slider, const juce::String& suffix)
-{
-    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 96, 20);
-    slider.setNumDecimalPlacesToDisplay(2);
-    slider.setTextValueSuffix(suffix);
-    slider.setColour(juce::Slider::rotarySliderFillColourId, accentColour);
-    slider.setColour(juce::Slider::rotarySliderOutlineColourId, trackColour);
-    slider.setColour(juce::Slider::thumbColourId, textColour);
-    slider.setColour(juce::Slider::textBoxTextColourId, textColour);
-    slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-}
-
-void styleLabel(juce::Label& label, const juce::String& text)
-{
-    label.setText(text, juce::dontSendNotification);
-    label.setFont(juce::Font(13.0f));
-    label.setColour(juce::Label::textColourId, mutedTextColour);
-    label.setJustificationType(juce::Justification::centred);
-}
-} // namespace
-
 PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
-    : AudioProcessorEditor(&processorIn),
+    : AudioProcessorEditor(processorIn),
       processor(processorIn),
-      lookAndFeel(std::make_unique<PlaceholderLookAndFeel>())
+      lookAndFeel(std::make_unique<LookAndFeel>()),
+      display(processorIn),
+      panel(processorIn)
 {
     setLookAndFeel(lookAndFeel.get());
-    setOpaque(true);
-    setResizable(false, false);
 
-    titleLabel.setText("Lindir EQ", juce::dontSendNotification);
-    titleLabel.setFont(juce::Font(22.0f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, textColour);
-    titleLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(titleLabel);
+    addAndMakeVisible(display);
+    addAndMakeVisible(panel);
+    display.onSelectionChanged = [this] (int index) { selectBand(index); };
+    panel.onDeleted = [this] { selectBand(-1); display.repaint(); };
 
-    styleLabel(bandLabel, "Band");
-    bandLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(bandLabel);
+    analyzerBox.setJustificationType(juce::Justification::centredLeft);
+    juce::StringArray analyzerNames;
+
+    for (int index = 0; index < analyzerModeCount; ++index)
+        analyzerNames.add(analyzerModeNames[index]);
+
+    analyzerBox.addItemList(analyzerNames, 1);
+    addAndMakeVisible(analyzerBox);
+    analyzerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        processor.getState().apvts, ParameterIDs::analyzer, analyzerBox);
+
+    smallButton.setButtonText("S");
+    mediumButton.setButtonText("M");
+    largeButton.setButtonText("L");
+    smallButton.onClick = [this] { setSize(smallWidth, smallHeight); };
+    mediumButton.onClick = [this] { setSize(editorWidth, editorHeight); };
+    largeButton.onClick = [this] { setSize(largeWidth, largeHeight); };
+    addAndMakeVisible(smallButton);
+    addAndMakeVisible(mediumButton);
+    addAndMakeVisible(largeButton);
+
+    outputSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    outputSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    outputSlider.setColour(juce::Slider::rotarySliderFillColourId, palette::copper);
+    outputSlider.setColour(juce::Slider::rotarySliderOutlineColourId, palette::gridStrong);
+    outputSlider.setColour(juce::Slider::thumbColourId, palette::ivory);
+    addAndMakeVisible(outputSlider);
+    outputLabel.setText("0.0 dB", juce::dontSendNotification);
+    outputLabel.setFont(juce::Font(11.0f));
+    outputLabel.setColour(juce::Label::textColourId, palette::muted);
+    outputLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(outputLabel);
+    outputAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        processor.getState().apvts, ParameterIDs::outputGain, outputSlider);
+
+    bypassButton.setClickingTogglesState(true);
+    bypassButton.setButtonText("Bypass");
+    addAndMakeVisible(bypassButton);
+    bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::bypass, bypassButton);
+
+    const int placed = firstPlacedBand();
+    int soloCount = 0;
+    int firstSolo = -1;
 
     for (int index = 0; index < maxBands; ++index)
-        bandBox.addItem("Band " + juce::String(index + 1), index + 1);
-
-    bandBox.onChange = [this]
     {
-        const int selected = bandBox.getSelectedItemIndex();
+        if (! processor.getState().bandTarget(index).solo)
+            continue;
 
-        if (selected >= 0)
-            showBand(selected);
-    };
-    addAndMakeVisible(bandBox);
+        ++soloCount;
 
-    enabledButton.setButtonText("Enabled");
-    enabledButton.setClickingTogglesState(true);
-    enabledButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2c313c));
-    enabledButton.setColour(juce::TextButton::buttonOnColourId, accentColour);
-    enabledButton.setColour(juce::TextButton::textColourOffId, textColour);
-    enabledButton.setColour(juce::TextButton::textColourOnId, juce::Colour(0xff1a140c));
-    addAndMakeVisible(enabledButton);
+        if (firstSolo < 0)
+            firstSolo = index;
+    }
 
-    addAndMakeVisible(typeBox);
-    addAndMakeVisible(slopeBox);
+    if (soloCount > 1)
+        setBandSolo(processor.getState(), firstSolo, true);
 
-    styleLabel(frequencyLabel, "Frequency");
-    styleLabel(gainLabel, "Gain");
-    styleLabel(qLabel, "Q");
-    styleLabel(outputLabel, "Output");
-    addAndMakeVisible(frequencyLabel);
-    addAndMakeVisible(gainLabel);
-    addAndMakeVisible(qLabel);
-    addAndMakeVisible(outputLabel);
+    display.setSelectedBand(firstSolo >= 0 ? firstSolo : placed);
+    panel.setBand(display.getSelectedBand());
 
-    styleSlider(frequencySlider, " Hz");
-    styleSlider(bandGainSlider, " dB");
-    styleSlider(qSlider, "");
-    styleSlider(gainSlider, " dB");
-    frequencySlider.setNumDecimalPlacesToDisplay(1);
-    bandGainSlider.setNumDecimalPlacesToDisplay(1);
-    gainSlider.setNumDecimalPlacesToDisplay(1);
-    addAndMakeVisible(frequencySlider);
-    addAndMakeVisible(bandGainSlider);
-    addAndMakeVisible(qSlider);
-    addAndMakeVisible(gainSlider);
+    for (int index = 0; index < maxBands; ++index)
+        processor.getState().apvts.addParameterListener(ParameterIDs::bandId(index, ParameterIDs::solo), this);
 
-    bypassButton.setButtonText("Bypass");
-    bypassButton.setClickingTogglesState(true);
-    bypassButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2c313c));
-    bypassButton.setColour(juce::TextButton::buttonOnColourId, accentColour);
-    bypassButton.setColour(juce::TextButton::textColourOffId, textColour);
-    bypassButton.setColour(juce::TextButton::textColourOnId, juce::Colour(0xff1a140c));
-    addAndMakeVisible(bypassButton);
-
-    auto& apvts = processor.getState().apvts;
-    gainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        apvts, ParameterIDs::outputGain, gainSlider);
-    bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
-        apvts, ParameterIDs::bypass, bypassButton);
-
-    bandBox.setSelectedId(1, juce::dontSendNotification);
-    showBand(0);
-    setSize(editorWidth, editorHeight);
+    applySavedSize();
+    setResizable(true, true);
+    setResizeLimits(minimumWidth, minimumHeight, maximumWidth, maximumHeight);
+    persistSize = true;
+    processor.getState().apvts.state.setProperty("editorWidth", getWidth(), nullptr);
+    processor.getState().apvts.state.setProperty("editorHeight", getHeight(), nullptr);
+    startTimerHz(30);
 }
 
 PluginEditor::~PluginEditor()
 {
+    stopTimer();
+    processor.getSpectrum().setCapturing(false);
+
+    for (int index = 0; index < maxBands; ++index)
+        processor.getState().apvts.removeParameterListener(ParameterIDs::bandId(index, ParameterIDs::solo), this);
+
     setLookAndFeel(nullptr);
 }
 
-void PluginEditor::showBand(int index)
+void PluginEditor::applySavedSize()
 {
-    selectedBand = juce::jlimit(0, maxBands - 1, index);
-    auto& apvts = processor.getState().apvts;
+    const auto& tree = processor.getState().apvts.state;
+    const int width = juce::jlimit(minimumWidth,
+                                   maximumWidth,
+                                   static_cast<int>(tree.getProperty("editorWidth", editorWidth)));
+    const int height = juce::jlimit(minimumHeight,
+                                    maximumHeight,
+                                    static_cast<int>(tree.getProperty("editorHeight", editorHeight)));
+    setSize(width, height);
+}
 
-    enabledAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
-        apvts, ParameterIDs::bandId(selectedBand, ParameterIDs::enabled), enabledButton);
-    typeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        apvts, ParameterIDs::bandId(selectedBand, ParameterIDs::type), typeBox);
-    slopeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        apvts, ParameterIDs::bandId(selectedBand, ParameterIDs::slope), slopeBox);
-    frequencyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        apvts, ParameterIDs::bandId(selectedBand, ParameterIDs::frequency), frequencySlider);
-    bandGainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        apvts, ParameterIDs::bandId(selectedBand, ParameterIDs::gain), bandGainSlider);
-    qAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        apvts, ParameterIDs::bandId(selectedBand, ParameterIDs::q), qSlider);
+int PluginEditor::firstPlacedBand() const
+{
+    for (int index = 0; index < maxBands; ++index)
+        if (bandIsPlaced(processor.getState().bandTarget(index)))
+            return index;
+
+    return -1;
+}
+
+void PluginEditor::selectBand(int index)
+{
+    display.setSelectedBand(index);
+    panel.setBand(index);
+}
+
+void PluginEditor::parameterChanged(const juce::String& parameterID, float newValue)
+{
+    if (updatingSolo || newValue < 0.5f || ! parameterID.endsWith(".solo"))
+        return;
+
+    const int index = parameterID.substring(1, 3).getIntValue() - 1;
+
+    if (index < 0 || index >= maxBands)
+        return;
+
+    updatingSolo = true;
+    setBandSolo(processor.getState(), index, true);
+    updatingSolo = false;
+    display.repaint();
+    panel.refreshFromParameters();
+}
+
+void PluginEditor::timerCallback()
+{
+    const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
+    processor.getSpectrum().setCapturing(showAnalyzer);
+    processor.getSpectrum().consume();
+    display.setSpectrum(processor.getSpectrum().preDecibels(),
+                        processor.getSpectrum().postDecibels(),
+                        processor.getState().getAnalyzerMode(),
+                        processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0);
+    panel.refreshFromParameters();
+    outputLabel.setText(juce::String(outputSlider.getValue(), 1) + " dB", juce::dontSendNotification);
+    display.repaint();
 }
 
 void PluginEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(panelColour);
+    g.fillAll(palette::canvas);
+    g.setColour(palette::card);
+    g.fillRect(0, 0, getWidth(), 58);
 
-    auto card = getLocalBounds().reduced(16).toFloat();
-    g.setColour(cardColour);
-    g.fillRoundedRectangle(card, 12.0f);
+    g.setColour(palette::ivory);
+    g.setFont(juce::Font(20.0f, juce::Font::bold));
+    g.drawText("Lindir EQ", 58, 0, 150, 58, juce::Justification::centredLeft, false);
+
+    juce::Path mark;
+    mark.startNewSubPath(16.0f, 34.0f);
+    mark.cubicTo(26.0f, 34.0f, 28.0f, 20.0f, 38.0f, 24.0f);
+    mark.cubicTo(46.0f, 27.0f, 48.0f, 38.0f, 54.0f, 32.0f);
+    g.setColour(palette::copper);
+    g.strokePath(mark, juce::PathStrokeType(2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 void PluginEditor::resized()
 {
-    auto bounds = getLocalBounds().reduced(28);
-    titleLabel.setBounds(bounds.removeFromTop(32));
-    bounds.removeFromTop(8);
+    if (persistSize && getWidth() > 0 && getHeight() > 0)
+    {
+        processor.getState().apvts.state.setProperty("editorWidth", getWidth(), nullptr);
+        processor.getState().apvts.state.setProperty("editorHeight", getHeight(), nullptr);
+    }
 
-    auto selectors = bounds.removeFromTop(32);
-    bandBox.setBounds(selectors.removeFromLeft(130).reduced(0, 2));
-    selectors.removeFromLeft(8);
-    enabledButton.setBounds(selectors.removeFromLeft(110).reduced(0, 2));
-    selectors.removeFromLeft(8);
-    typeBox.setBounds(selectors.removeFromLeft(170).reduced(0, 2));
-    selectors.removeFromLeft(8);
-    slopeBox.setBounds(selectors.reduced(0, 2));
+    auto bounds = getLocalBounds();
+    auto bar = bounds.removeFromTop(58).reduced(8, 10);
+    bar.removeFromLeft(176);
 
-    bounds.removeFromTop(12);
-    auto labels = bounds.removeFromTop(18);
-    const int column = labels.getWidth() / 4;
-    frequencyLabel.setBounds(labels.removeFromLeft(column));
-    gainLabel.setBounds(labels.removeFromLeft(column));
-    qLabel.setBounds(labels.removeFromLeft(column));
-    outputLabel.setBounds(labels);
+    analyzerBox.setBounds(bar.removeFromLeft(148).withSizeKeepingCentre(148, 28));
+    bar.removeFromLeft(12);
+    smallButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
+    bar.removeFromLeft(4);
+    mediumButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
+    bar.removeFromLeft(4);
+    largeButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
 
-    auto footer = bounds.removeFromBottom(40);
-    bypassButton.setBounds(footer.withSizeKeepingCentre(140, 34));
-    bounds.removeFromBottom(8);
+    bypassButton.setBounds(bar.removeFromRight(88).withSizeKeepingCentre(88, 28));
+    bar.removeFromRight(8);
+    auto outputArea = bar.removeFromRight(72);
+    outputLabel.setBounds(outputArea.removeFromBottom(14));
+    outputSlider.setBounds(outputArea);
 
-    auto knobs = bounds;
-    frequencySlider.setBounds(knobs.removeFromLeft(column));
-    bandGainSlider.setBounds(knobs.removeFromLeft(column));
-    qSlider.setBounds(knobs.removeFromLeft(column));
-    gainSlider.setBounds(knobs);
+    display.setBounds(bounds.reduced(6, 4));
+
+    const auto plot = display.getPlotBounds().translated(static_cast<float>(display.getX()),
+                                                         static_cast<float>(display.getY()));
+    const int panelWidth = juce::jlimit(260, 320, getWidth() / 4);
+    const int panelHeight = 236;
+    auto panelBounds = plot.toNearestInt().removeFromTop(panelHeight + 16).removeFromRight(panelWidth + 16).reduced(10);
+    panel.setBounds(panelBounds);
 }
 
 } // namespace lindir

@@ -1,6 +1,6 @@
 # Lindir EQ
 
-Personal-use parametric EQ Audio Unit for Logic Pro. Stage 2 is a 24-band minimum-phase EQ: bell, low shelf, high shelf, low cut, high cut, notch, tilt, and band pass, with smoothed controls and a placeholder editor. Session save and recall, bypass, and output gain are still there. Stereo placement, per-band dynamics, and per-band phase mode are reserved parameter ids for later stages and are not in this build.
+Personal-use parametric EQ Audio Unit for Logic Pro. The editor is a resizable graphic EQ: a full-window spectrum, the composite curve and a faint curve per band, colour-coded nodes, and a floating panel for the selected band. Up to 24 minimum-phase bands: bell, low shelf, high shelf, low cut, high cut, notch, tilt, and band pass. Session save and recall, bypass, and output gain are still there. Stereo placement, per-band dynamics, and per-band phase mode are reserved parameter ids for later stages and are not in this build.
 
 Manufacturer **Guacrs**. Product name **Lindir EQ**.
 
@@ -19,8 +19,8 @@ auval -v aufx Lndr Guac
 ## Layout
 
 - `Source/DSP` renders audio. `SignalPath` runs `EqBank` and then `OutputGain`. Each band is a trapezoidal state-variable filter (or a one-pole for an odd order). Bells and shelves follow the Audio EQ Cookbook magnitude, prewarped so the stated frequency is exact. Cuts are cascaded Butterworth sections. The band Q scales the most resonant cut section; Q = 0.707 is a pure Butterworth. Notch and band-pass are one section. Tilt is a low shelf of −gain stacked with a high shelf of +gain around the same frequency.
-- `Source/State` owns the `AudioProcessorValueTreeState` parameters and the session `ValueTree`. Ids are `outputGain`, `bypass`, and `bNN.enabled`, `bNN.type`, `bNN.freq`, `bNN.gain`, `bNN.q`, `bNN.slope` for bands 01–24. `bNN.stereo`, `bNN.dynamics`, and `bNN.phase` are left unused so later stages can add them without renumbering. The session tree stores `schemaVersion` 2.
-- `Source/UI` is a placeholder. Pick a band, then edit enabled, type, slope, frequency, gain, and Q. Output gain and bypass stay on the panel. The graphical curve editor comes later.
+- `Source/State` owns the `AudioProcessorValueTreeState` parameters and the session `ValueTree`. Ids are `outputGain`, `bypass`, `analyzer`, and `bNN.enabled`, `bNN.type`, `bNN.freq`, `bNN.gain`, `bNN.q`, `bNN.slope`, `bNN.solo` for bands 01–24. `bNN.stereo`, `bNN.dynamics`, and `bNN.phase` are left unused so later stages can add them without renumbering. The session tree stores `schemaVersion` 3, plus `editorWidth` and `editorHeight`.
+- `Source/UI` is drawn with JUCE vector graphics. The plot runs from 10 Hz to 30 kHz and −30 dB to +30 dB. Click empty space to add a band (the type follows where you click), drag a node for frequency and gain, scroll or command-drag for Q, and shift for fine control. Option-click resets gain and Q. Right-click sets type, slope, bypass, solo, or delete. The floating panel edits the same parameters. Solo replaces the bank with a band-pass around that band and is marked on the plot. The spectrum shows pre, post, or both, and it is fed by a lock-free FIFO that stays idle while the editor is closed or the analyzer is off. Window size has small, medium, and large presets and is restored with the session. It is not an automatable parameter.
 - `tests` links the same processor the plug-in uses and runs through CTest.
 
 Reported latency is 0 samples. There are 24 bands. A band can be a bell, low shelf, high shelf, low cut, high cut, notch, tilt, or band pass. Frequency is 10 Hz to 30 kHz on a log scale, and it is limited to 45% of the sample rate so a 30 kHz setting at 44.1 or 48 kHz does not cross Nyquist. Gain is −30 dB to +30 dB. Q is 0.025 to 40 on a log scale. Cut and shelf slope is 6, 12, 18, 24, 30, 36, 48, 72, or 96 dB/octave. Bell, notch, and band-pass ignore slope. Cuts and notches ignore gain; a band-pass uses gain as its peak level.
@@ -57,7 +57,7 @@ Check both architectures:
 lipo -info "build/LindirEQ_artefacts/Release/AU/Lindir EQ.component/Contents/MacOS/Lindir EQ"
 ```
 
-Unit tests cover output gain, bypass, state round-trip, zero reported latency, each filter type against its analog magnitude on the bilinear-warped frequency axis, cut slopes, notch depth, a disabled band, a 0 dB bell, and a fast sweep that must stay finite. On Linux or Windows the same tests configure and run; the `.component` is not built there.
+Unit tests cover output gain, bypass, state round-trip, zero reported latency, each filter type against its analog magnitude on the bilinear-warped frequency axis, cut slopes, notch depth, a disabled band, a 0 dB bell, a fast sweep that must stay finite, the drawn curve against the audio it describes, node hit testing, and the parameter mapping used to add and delete bands. On Linux or Windows the same tests configure and run; the `.component` is not built there. `LindirScreenshot` renders `LindirEQ-editor.png` on either platform.
 
 ## Install on a Mac
 
@@ -94,7 +94,7 @@ build/LindirPreview_artefacts/Release/LindirPreview \
   /tmp/lindir-previews
 ```
 
-The folder contains `source.wav`, one WAV and one PNG per preset, `presets.json`, and `render-notes.txt`. Flat presets (no bands) are checked against the requested output gain, within 0.5 dB. The bypass preset asks for +6 dB underneath, so a bypass that does not engage fails that check. Presets with bands are checked for a finite, non-silent, unclipped render, and against the sine levels in `responseChecks`. The shipped curves are a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a notch at 3 kHz, a +3 dB tilt at 1 kHz, and a five-band mix.
+The folder contains `source.wav`, one WAV and one PNG per preset, `presets.json`, and `render-notes.txt`. CI then runs `LindirScreenshot` and adds `editor.png` before it zips the folder. Flat presets (no bands) are checked against the requested output gain, within 0.5 dB. The bypass preset asks for +6 dB underneath, so a bypass that does not engage fails that check. Presets with bands are checked for a finite, non-silent, unclipped render, and against the sine levels in `responseChecks`. The shipped curves are a +6 dB bell at 1 kHz, a 100 Hz low cut at 24 dB/octave, a +4 dB high shelf at 8 kHz, a notch at 3 kHz, a +3 dB tilt at 1 kHz, and a five-band mix. `editor.png` is also published on its own as `LindirEQ-editor.png`.
 
 ## Licence
 

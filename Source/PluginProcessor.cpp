@@ -21,12 +21,14 @@ void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
 {
     syncBands(false);
     signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb());
+    spectrum.prepare(sampleRate);
     setLatencySamples(0);
 }
 
 void LindirEQAudioProcessor::releaseResources()
 {
     signalPath.reset();
+    spectrum.reset();
 }
 
 bool LindirEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -51,19 +53,32 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     syncOutputGain(false);
     syncBands(false);
 
+    const bool capture = spectrum.isCapturing();
+
     if (state.isBypassed())
     {
         // Reported latency is zero, so bypass leaves the input buffer untouched.
         signalPath.snapOutputGain();
+
+        if (capture)
+            spectrum.pushDry(buffer);
+
         return;
     }
 
+    if (capture)
+        spectrum.pushPre(buffer);
+
     signalPath.process(buffer);
+
+    if (capture)
+        spectrum.pushPost(buffer);
 }
 
 void LindirEQAudioProcessor::reset()
 {
     signalPath.reset();
+    spectrum.reset();
 }
 
 juce::AudioProcessorEditor* LindirEQAudioProcessor::createEditor()
@@ -111,6 +126,9 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     state.replaceState(juce::ValueTree::fromXml(*xml));
     syncOutputGain(true);
     syncBands(true);
+
+    if (auto* editor = dynamic_cast<PluginEditor*>(getActiveEditor()))
+        editor->applySavedSize();
 }
 
 juce::AudioProcessorParameter* LindirEQAudioProcessor::getBypassParameter() const

@@ -95,6 +95,11 @@ private:
     Band bands[maxBands];
     double sampleRate = 48000.0;
     bool prepared = false;
+    int activeSolo = -1;
+    bool auditionDirty = true;
+    SvfCoeff audition {};
+    float audition1[maxChannels] {};
+    float audition2[maxChannels] {};
 };
 
 } // namespace lindir

@@ -1,0 +1,80 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <juce_dsp/juce_dsp.h>
+
+#include <array>
+#include <atomic>
+#include <vector>
+
+namespace lindir
+{
+
+// Lock-free path from the audio thread to the editor. The audio thread only
+// copies samples into a preallocated FIFO, and only while the editor is open
+// and the analyzer is not Off. The FFT runs on the message thread.
+class SpectrumTap
+{
+public:
+    static constexpr int fftOrder = 12;
+    static constexpr int fftSize = 1 << fftOrder;
+    static constexpr int displayBins = 320;
+
+    SpectrumTap();
+
+    void prepare(double sampleRate) noexcept;
+    void reset() noexcept;
+
+    void setCapturing(bool shouldCapture) noexcept;
+    bool isCapturing() const noexcept { return capturing.load(std::memory_order_relaxed); }
+
+    // Audio thread. pre and post are the same buffer before and after the EQ.
+    void pushPre(const juce::AudioBuffer<float>& buffer) noexcept;
+    void pushPost(const juce::AudioBuffer<float>& buffer) noexcept;
+    void pushDry(const juce::AudioBuffer<float>& buffer) noexcept;
+
+    // Message thread.
+    void consume() noexcept;
+
+    const float* preDecibels() const noexcept { return preSmooth.data(); }
+    const float* postDecibels() const noexcept { return postSmooth.data(); }
+    float displayHz(int index) const noexcept;
+    double sampleRate() const noexcept { return sampleRateHz; }
+
+private:
+    void writeFifo(juce::AbstractFifo& fifo, std::vector<float>& destination, const float* data, int numSamples) noexcept;
+    void readIntoHistory(juce::AbstractFifo& fifo, std::vector<float>& source, std::vector<float>& history, int& writeIndex, int& count) noexcept;
+    void analyse(const std::vector<float>& history, int writeIndex, std::array<float, displayBins>& target) noexcept;
+    void smoothTowards(std::array<float, displayBins>& smooth, const std::array<float, displayBins>& target) noexcept;
+
+    juce::AbstractFifo preFifo { fftSize * 2 };
+    juce::AbstractFifo postFifo { fftSize * 2 };
+    std::vector<float> preQueue;
+    std::vector<float> postQueue;
+    std::vector<float> preHistory;
+    std::vector<float> postHistory;
+    std::vector<float> window;
+    std::vector<float> fftBlock;
+    juce::dsp::FFT fft { fftOrder };
+
+    std::array<float, displayBins> preTarget {};
+    std::array<float, displayBins> postTarget {};
+    std::array<float, displayBins> preSmooth {};
+    std::array<float, displayBins> postSmooth {};
+
+    int preWrite = 0;
+    int postWrite = 0;
+    int preCount = 0;
+    int postCount = 0;
+    int samplesSinceFft = 0;
+    bool primed = false;
+    double sampleRateHz = 48000.0;
+    double windowSum = 1.0;
+    std::atomic<bool> capturing { false };
+    std::atomic<int> pendingPre { 0 };
+    std::atomic<int> pendingPost { 0 };
+};
+
+} // namespace lindir
