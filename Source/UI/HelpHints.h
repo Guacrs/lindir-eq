@@ -50,6 +50,8 @@ inline constexpr const char* matchAmount = "How much of the difference to apply"
 inline constexpr const char* matchBands = "The most bands the match may use";
 inline constexpr const char* matchApply = "Write the matching curve as ordinary bands you can edit. One undo step";
 
+inline constexpr const char* sketch = "EQ Sketch: draw the curve you want across the plot and it becomes bands";
+inline constexpr const char* plotSketch = "Drag to draw the curve you want. Release to turn it into bands. Esc cancels";
 inline constexpr const char* plotEmpty = "Click to add a band. Shift-drag to select several. Click near the spectrum to grab a peak";
 inline constexpr const char* plotNode = "Drag to move. Scroll or Cmd-drag for Q, Shift for fine. Option-click resets. Double-click to type. Right-click for more";
 inline constexpr const char* plotRangeHandle = "Drag up or down to set the dynamic range";

@@ -5,6 +5,7 @@
 
 #include "GraphGeometry.h"
 #include "PluginProcessor.h"
+#include "Sketch.h"
 
 #include <array>
 #include <functional>
@@ -44,6 +45,21 @@ public:
     bool collisionsShowing() const noexcept { return collisionsLive; }
     float collisionAt(int bin) const noexcept;
 
+    // EQ Sketch: while on, a drag on the plot draws the curve you want. On
+    // release the difference from the current curve is fitted with bands in
+    // empty slots, as one undo step.
+    static constexpr int sketchBandBudget = 8;
+    void setSketchMode(bool on);
+    bool isSketchMode() const noexcept { return sketchMode; }
+    bool isSketching() const noexcept { return sketch != nullptr && sketch->isActive(); }
+    std::function<void(int firstBand)> onSketchApplied;
+
+    // Sketch input in plot coordinates. The mouse handlers call these; tests
+    // call them directly.
+    void sketchBegin(juce::Point<float> position);
+    void sketchMove(juce::Point<float> position);
+    std::vector<int> sketchEnd();
+
     bool keyPressed(const juce::KeyPress&) override;
 
     void paint(juce::Graphics&) override;
@@ -77,6 +93,7 @@ private:
     void paintRangeHandle(juce::Graphics& g, int index) const;
     void paintPiano(juce::Graphics& g, const GraphMap& map) const;
     void paintCollisions(juce::Graphics& g, const GraphMap& map) const;
+    void paintSketch(juce::Graphics& g, const GraphMap& map) const;
     void updateCollisions();
     int pianoNoteAt(const GraphMap& map, float x, float y) const;
     bool closeToSpectrum(const GraphMap& map, float x, float y, const float*& trace) const;
@@ -92,6 +109,8 @@ private:
     const float* sidechainDecibels = nullptr;
     bool showSidechainTrace = false;
     bool collisionsLive = false;
+    bool sketchMode = false;
+    std::unique_ptr<Sketch> sketch;
     std::array<float, SpectrumTap::displayBins> collisionNow {};
     std::array<float, SpectrumTap::displayBins> collisionShown {};
     AnalyzerMode analyzerMode = AnalyzerMode::both;

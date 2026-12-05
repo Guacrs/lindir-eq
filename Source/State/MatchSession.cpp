@@ -3,8 +3,8 @@
 
 #include "MatchSession.h"
 
+#include "BandWriter.h"
 #include "PresetLibrary.h"
-#include "UI/GraphGeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,16 +45,6 @@ std::vector<float> decode(const juce::String& text)
     return values;
 }
 
-template <typename Parameter>
-void write(PluginState& state, int band, const char* field, float plain)
-{
-    if (auto* parameter = dynamic_cast<Parameter*>(state.apvts.getParameter(ParameterIDs::bandId(band, field))))
-    {
-        parameter->beginChangeGesture();
-        parameter->setValueNotifyingHost(parameter->convertTo0to1(plain));
-        parameter->endChangeGesture();
-    }
-}
 } // namespace
 
 MatchSession::MatchSession(PluginState& stateIn, ParameterHistory& historyIn, juce::File referenceFolder)
@@ -214,50 +204,13 @@ std::vector<float> MatchSession::target() const
 
 std::vector<int> MatchSession::apply(double sampleRate)
 {
-    std::vector<int> written;
     const auto curve = target();
 
     if (curve.empty())
-        return written;
+        return {};
 
-    const auto bands = eqmatch::fit(hz, curve, bandCount, sampleRate > 1000.0 ? sampleRate : 48000.0);
-
-    if (bands.empty())
-        return written;
-
-    history.commitNow();
-
-    for (const auto& band : bands)
-    {
-        int slot = -1;
-
-        for (int index = 0; index < maxBands; ++index)
-        {
-            if (! bandIsPlaced(state.bandTarget(index))
-                && std::find(written.begin(), written.end(), index) == written.end())
-            {
-                slot = index;
-                break;
-            }
-        }
-
-        if (slot < 0)
-            break;
-
-        write<juce::AudioParameterChoice>(state, slot, ParameterIDs::type, static_cast<float>(band.type));
-        write<juce::AudioParameterFloat>(state, slot, ParameterIDs::frequency, band.frequencyHz);
-        write<juce::AudioParameterFloat>(state, slot, ParameterIDs::gain, band.gainDb);
-        write<juce::AudioParameterFloat>(state, slot, ParameterIDs::q, band.q);
-        write<juce::AudioParameterChoice>(state, slot, ParameterIDs::slope, static_cast<float>(band.slopeIndex));
-        write<juce::AudioParameterChoice>(state, slot, ParameterIDs::stereo, static_cast<float>(StereoPlacement::stereo));
-        write<juce::AudioParameterBool>(state, slot, ParameterIDs::dynamics, 0.0f);
-        write<juce::AudioParameterBool>(state, slot, ParameterIDs::spectral, 0.0f);
-        write<juce::AudioParameterBool>(state, slot, ParameterIDs::enabled, 1.0f);
-        written.push_back(slot);
-    }
-
-    history.commitNow();
-    return written;
+    return writeBandsIntoEmptySlots(state, history,
+                                    eqmatch::fit(hz, curve, bandCount, sampleRate > 1000.0 ? sampleRate : 48000.0));
 }
 
 } // namespace lindir
