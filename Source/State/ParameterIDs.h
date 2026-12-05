@@ -22,6 +22,7 @@ namespace lindir
 namespace ParameterIDs
 {
 inline constexpr const char* outputGain = "outputGain";
+inline constexpr const char* autoGain = "autoGain";
 inline constexpr const char* bypass = "bypass";
 inline constexpr const char* enabled = "enabled";
 inline constexpr const char* type = "type";
@@ -54,7 +55,7 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 9;
+inline constexpr int stateSchemaVersion = 10;
 
 inline constexpr const char* triggerNames[] = { "Internal", "External" };
 inline constexpr int triggerChoiceCount = 2;

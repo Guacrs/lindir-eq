@@ -24,6 +24,7 @@ void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), true);
     signalPath.setLinearQuality(state.getLinearQuality(), true);
+    signalPath.setAutoGainEnabled(state.isAutoGainEnabled());
     syncBands(false);
     signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb(), state.getProcessingMode());
     signalPath.snapPhase();
@@ -95,6 +96,7 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), false);
     signalPath.setLinearQuality(state.getLinearQuality(), false);
+    signalPath.setAutoGainEnabled(state.isAutoGainEnabled());
     syncOutputGain(false);
     syncBands(false);
 
@@ -108,12 +110,14 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         // Zero Latency leaves the buffer untouched. Natural Phase and Linear
         // Phase delay the dry signal by the latency the host is compensating.
         signalPath.snapOutputGain();
+        signalPath.snapAutoGain();
 
         if (capture)
             spectrum.pushDry(main);
 
         signalPath.silenceDynamicMeter();
         signalPath.processBypassed(main);
+        meter.process(main);
         return;
     }
 
@@ -126,6 +130,7 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     }
 
     signalPath.process(main, sidechainBuffer);
+    meter.process(main);
 
     if (capture)
         spectrum.pushPost(main);
@@ -195,9 +200,11 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), true);
     signalPath.setLinearQuality(state.getLinearQuality(), true);
+    signalPath.setAutoGainEnabled(state.isAutoGainEnabled());
     signalPath.snapPhase();
     syncOutputGain(true);
     syncBands(true);
+    signalPath.snapAutoGain();
 
     if (getLatencySamples() != signalPath.latencySamples())
         setLatencySamples(signalPath.latencySamples());

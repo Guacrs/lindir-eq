@@ -5,6 +5,7 @@
 
 #include "BandPanel.h"
 #include "EqDisplay.h"
+#include "OutputMeter.h"
 
 namespace lindir
 {
@@ -56,6 +57,7 @@ private:
     std::unique_ptr<Content> content;
     EqDisplay display;
     BandPanel panel;
+    OutputMeter meter;
     juce::ComboBox analyzerBox;
     juce::TextButton sidechainButton;
     juce::ComboBox rangeBox;
@@ -86,6 +88,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainScaleAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginEditor)
 };

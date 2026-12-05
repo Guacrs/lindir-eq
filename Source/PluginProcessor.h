@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "DSP/LevelMeter.h"
 #include "DSP/SignalPath.h"
 #include "DSP/SpectrumTap.h"
 #include "State/PluginState.h"
@@ -55,6 +56,10 @@ public:
     SpectrumTap& getSpectrum() noexcept { return spectrum; }
     const SpectrumTap& getSpectrum() const noexcept { return spectrum; }
 
+    LevelMeter::Reading getOutputMeter() const noexcept { return meter.read(); }
+    void resetOutputPeakHold() noexcept { meter.requestPeakReset(); }
+    float getAutoGainDecibels() const noexcept { return signalPath.autoGainDecibels(); }
+
 private:
     void syncOutputGain(bool snap) noexcept;
     void syncBands(bool snap) noexcept;
@@ -62,6 +67,7 @@ private:
     PluginState state;
     SignalPath signalPath;
     SpectrumTap spectrum;
+    LevelMeter meter;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LindirEQAudioProcessor)
 };

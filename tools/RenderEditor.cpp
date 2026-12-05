@@ -7,6 +7,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cmath>
 #include <iostream>
 
 namespace
@@ -50,6 +51,34 @@ int main(int argc, char* argv[])
     lindir::setBandPlacement(state, 3, lindir::StereoPlacement::mid);
     lindir::setBandPlacement(state, 4, lindir::StereoPlacement::side);
     lindir::setBandDynamics(state, 2, true, -18.0f, 9.0f, 12.0f, 140.0f);
+
+    {
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add(juce::AudioChannelSet::stereo());
+        layout.inputBuses.add(juce::AudioChannelSet::disabled());
+        layout.outputBuses.add(juce::AudioChannelSet::stereo());
+
+        if (! processor.setBusesLayout(layout))
+            return fail("could not set the stereo layout");
+
+        constexpr double sampleRate = 48000.0;
+        constexpr int blockSize = 512;
+        processor.setRateAndBufferSizeDetails(sampleRate, blockSize);
+        processor.prepareToPlay(sampleRate, blockSize);
+        juce::AudioBuffer<float> tone(2, blockSize * 8);
+        juce::MidiBuffer midi;
+
+        for (int sample = 0; sample < tone.getNumSamples(); ++sample)
+        {
+            const double time = static_cast<double>(sample) / sampleRate;
+            const float left = 0.22f * static_cast<float>(std::sin(2.0 * 3.14159265358979323846 * 196.0 * time))
+                             + 0.08f * static_cast<float>(std::sin(2.0 * 3.14159265358979323846 * 740.0 * time));
+            tone.setSample(0, sample, left);
+            tone.setSample(1, sample, left * 0.72f);
+        }
+
+        processor.processBlock(tone, midi);
+    }
 
     const std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
 
