@@ -57,6 +57,7 @@ private:
     juce::Slider attackSlider;
     juce::Slider releaseSlider;
     juce::TextButton dynamicButton;
+    juce::TextButton spectralButton;
     juce::TextButton bypassButton;
     juce::TextButton soloButton;
     juce::TextButton deleteButton;
@@ -73,6 +74,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attackAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> releaseAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dynamicAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> spectralAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> soloAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BandPanel)

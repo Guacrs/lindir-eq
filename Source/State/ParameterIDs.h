@@ -38,6 +38,7 @@ inline constexpr const char* range = "range";
 inline constexpr const char* attack = "attack";
 inline constexpr const char* release = "release";
 inline constexpr const char* trigger = "trigger";
+inline constexpr const char* spectral = "spectral";
 inline constexpr const char* analyzer = "analyzer";
 inline constexpr const char* sidechainTrace = "sidechainTrace";
 inline constexpr const char* phaseInvert = "phaseInvert";

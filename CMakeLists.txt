@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirEQ
-    VERSION 0.7.0
+    VERSION 0.8.0
     DESCRIPTION "Lindir EQ"
     LANGUAGES C CXX)
 
@@ -37,6 +37,7 @@ add_library(LindirEQCore STATIC
     Source/DSP/DynamicGain.cpp
     Source/DSP/NaturalPhase.cpp
     Source/DSP/LinearPhase.cpp
+    Source/DSP/SpectralDynamics.cpp
     Source/DSP/EqBank.cpp
     Source/DSP/SpectrumTap.cpp
     Source/State/PluginState.cpp
@@ -160,7 +161,7 @@ target_link_libraries(LindirScreenshot
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
-add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp tests/PhaseTests.cpp tests/AutoGainTests.cpp tests/HistoryTests.cpp tests/CompareTests.cpp tests/PresetTests.cpp tests/ActiveBandTests.cpp tests/SwitchTests.cpp tests/HintTests.cpp)
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp tests/PhaseTests.cpp tests/AutoGainTests.cpp tests/HistoryTests.cpp tests/CompareTests.cpp tests/PresetTests.cpp tests/ActiveBandTests.cpp tests/SwitchTests.cpp tests/HintTests.cpp tests/SpectralTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE
