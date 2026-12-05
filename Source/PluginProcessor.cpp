@@ -14,8 +14,10 @@ LindirEQAudioProcessor::LindirEQAudioProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this),
       history(state.apvts),
-      compare(state.apvts, history)
+      compare(state.apvts, history),
+      activeBand(state.apvts)
 {
+    activeBand.start();
 }
 
 LindirEQAudioProcessor::~LindirEQAudioProcessor() = default;
@@ -216,6 +218,7 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     syncBands(true);
     signalPath.snapAutoGain();
     history.requestReset();
+    activeBand.relink();
 
     if (getLatencySamples() != signalPath.latencySamples())
         setLatencySamples(signalPath.latencySamples());

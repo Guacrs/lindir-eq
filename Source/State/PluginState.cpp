@@ -278,6 +278,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             0));
     }
 
+    // Active-band controls go last so the existing parameter order is unchanged.
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::activeFrequency, 1 },
+        "Active Band Frequency",
+        frequencyRange,
+        1000.0f,
+        juce::AudioParameterFloatAttributes().withLabel("Hz")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::activeGain, 1 },
+        "Active Band Gain",
+        juce::NormalisableRange<float> { minimumGainDb, maximumGainDb },
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { ParameterIDs::activeQ, 1 },
+        "Active Band Q",
+        qRange,
+        1.0f));
+
     return { parameters.begin(), parameters.end() };
 }
 

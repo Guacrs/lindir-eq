@@ -48,6 +48,11 @@ inline constexpr const char* uiScale = "uiScale";
 inline constexpr const char* fullScreen = "fullScreen";
 inline constexpr const char* processingMode = "processingMode";
 inline constexpr const char* linearQuality = "linearQuality";
+// Follow the band selected in the editor. A host controller mapped to one of
+// these moves whichever band is selected.
+inline constexpr const char* activeFrequency = "activeFreq";
+inline constexpr const char* activeGain = "activeGain";
+inline constexpr const char* activeQ = "activeQ";
 
 inline juce::String bandId(int index, const char* field)
 {
