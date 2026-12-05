@@ -40,6 +40,15 @@ inline constexpr const char* bandBypass = "Turn this band off without deleting i
 inline constexpr const char* bandSolo = "Listen to just this band's region";
 inline constexpr const char* bandDelete = "Delete this band";
 
+inline constexpr const char* match = "EQ match: make this track's tone follow a reference spectrum";
+inline constexpr const char* matchSource = "Match against the live sidechain, or against a stored snapshot";
+inline constexpr const char* matchSnapshot = "Store, save, or load a reference spectrum. Save one on the reference track and load it here";
+inline constexpr const char* matchListen = "Average this track and the reference while the music plays";
+inline constexpr const char* matchClear = "Forget what has been heard and start the averages again";
+inline constexpr const char* matchAmount = "How much of the difference to apply";
+inline constexpr const char* matchBands = "The most bands the match may use";
+inline constexpr const char* matchApply = "Write the matching curve as ordinary bands you can edit. One undo step";
+
 inline constexpr const char* plotEmpty = "Click to add a band. Shift-drag to select several. Click near the spectrum to grab a peak";
 inline constexpr const char* plotNode = "Drag to move. Scroll or Cmd-drag for Q, Shift for fine. Option-click resets. Double-click to type. Right-click for more";
 inline constexpr const char* plotRangeHandle = "Drag up or down to set the dynamic range";

@@ -15,7 +15,8 @@ LindirEQAudioProcessor::LindirEQAudioProcessor()
       state(*this),
       history(state.apvts),
       compare(state.apvts, history),
-      activeBand(state.apvts)
+      activeBand(state.apvts),
+      match(state, history)
 {
     activeBand.start();
 }

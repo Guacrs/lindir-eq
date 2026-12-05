@@ -303,6 +303,12 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     qualityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::linearQuality, qualityBox);
 
+    matchButton.setButtonText("Match");
+    matchButton.setTooltip(hints::match);
+    matchButton.setClickingTogglesState(false);
+    matchButton.onClick = [this] { showMatch(! isMatchShowing()); };
+    content->addAndMakeVisible(matchButton);
+
     presetButton.setTooltip(hints::presets);
     presetButton.onClick = [this] { showPresetMenu(); };
     content->addAndMakeVisible(presetButton);
@@ -668,6 +674,68 @@ void PluginEditor::setHintsEnabled(bool enabled)
         tooltips.reset();
 }
 
+void PluginEditor::feedMatch(bool sidechainConnected)
+{
+    auto& match = processor.getMatch();
+    auto& spectrum = processor.getSpectrum();
+
+    if (match.grid().empty())
+    {
+        std::vector<float> hz(static_cast<size_t>(SpectrumTap::displayBins));
+
+        for (int index = 0; index < SpectrumTap::displayBins; ++index)
+            hz[static_cast<size_t>(index)] = spectrum.displayHz(index);
+
+        match.setGrid(hz);
+    }
+
+    const int analysis = spectrum.analysisCount();
+
+    if (analysis != lastAnalysis)
+    {
+        lastAnalysis = analysis;
+        match.addFrames(spectrum.preFrameDecibels(),
+                        sidechainConnected && spectrum.sidechainFresh() ? spectrum.sidechainFrameDecibels() : nullptr);
+    }
+
+    if (isMatchShowing() && ++matchRefreshTick >= 6)
+    {
+        matchRefreshTick = 0;
+        matchPanel->refresh();
+    }
+}
+
+void PluginEditor::showMatch(bool show)
+{
+    if (show && matchPanel == nullptr)
+    {
+        matchPanel = std::make_unique<MatchPanel>(processor);
+        matchPanel->onClose = [this] { showMatch(false); };
+        matchPanel->onApplied = [this] (int firstBand) {
+            selectBand(firstBand);
+            afterHistoryMove();
+        };
+        content->addChildComponent(*matchPanel);
+    }
+
+    if (matchPanel != nullptr)
+    {
+        if (! show)
+            processor.getMatch().setListening(false);
+
+        matchPanel->setVisible(show);
+
+        if (show)
+        {
+            layoutContent(content->getWidth(), content->getHeight());
+            matchPanel->toFront(false);
+            matchPanel->refresh();
+        }
+    }
+
+    matchButton.setToggleState(show, juce::dontSendNotification);
+}
+
 void PluginEditor::setChoice(const char* parameterID, int index)
 {
     if (auto* parameter = dynamic_cast<juce::AudioParameterChoice*>(processor.getState().apvts.getParameter(parameterID)))
@@ -747,8 +815,10 @@ void PluginEditor::timerCallback()
 
     const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
     const bool sidechainConnected = processor.isSidechainConnected();
-    processor.getSpectrum().setCapturing(showAnalyzer);
+    auto& match = processor.getMatch();
+    processor.getSpectrum().setCapturing(showAnalyzer || match.isListening());
     processor.getSpectrum().consume();
+    feedMatch(sidechainConnected);
     sidechainButton.setAlpha(sidechainConnected ? 1.0f : 0.45f);
     display.setSpectrum(processor.getSpectrum().preDecibels(),
                         processor.getSpectrum().postDecibels(),
@@ -894,7 +964,10 @@ void PluginEditor::layoutContent(int width, int height)
     const int presetWidth = juce::jlimit(0, 200, bar.getWidth());
     presetButton.setBounds(bar.removeFromLeft(presetWidth).withSizeKeepingCentre(presetWidth, 28));
 
-    meter.setBounds(bounds.removeFromRight(112).reduced(4, 4));
+    auto meterColumn = bounds.removeFromRight(112).reduced(4, 4);
+    matchButton.setBounds(meterColumn.removeFromTop(28).reduced(4, 1));
+    meterColumn.removeFromTop(2);
+    meter.setBounds(meterColumn);
     display.setBounds(bounds.reduced(6, 4));
 
     const auto plot = display.getPlotBounds().translated(static_cast<float>(display.getX()),
@@ -903,6 +976,12 @@ void PluginEditor::layoutContent(int width, int height)
     const int panelHeight = 388;
     auto panelBounds = plot.toNearestInt().removeFromTop(panelHeight + 16).removeFromRight(panelWidth + 16).reduced(10);
     panel.setBounds(panelBounds);
+
+    if (matchPanel != nullptr)
+    {
+        const auto plotArea = plot.toNearestInt();
+        matchPanel->setBounds(plotArea.getX() + 10, plotArea.getY() + 10, 340, 304);
+    }
 }
 
 } // namespace lindir

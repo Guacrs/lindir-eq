@@ -5,6 +5,7 @@
 
 #include "BandPanel.h"
 #include "EqDisplay.h"
+#include "MatchPanel.h"
 #include "OutputMeter.h"
 
 namespace lindir
@@ -44,6 +45,9 @@ public:
     void setHintsEnabled(bool enabled);
     bool hasTooltipWindow() const noexcept { return tooltips != nullptr; }
 
+    void showMatch(bool show);
+    bool isMatchShowing() const noexcept { return matchPanel != nullptr && matchPanel->isVisible(); }
+
 private:
     class LookAndFeel;
     class Content;
@@ -54,6 +58,7 @@ private:
     void layoutContent(int width, int height);
     void timerCallback() override;
     void refreshHistoryButtons();
+    void feedMatch(bool sidechainConnected);
     void refreshCompareButtons();
     void showViewMenu();
     void showPresetMenu();
@@ -89,6 +94,10 @@ private:
     juce::ComboBox modeBox;
     juce::ComboBox qualityBox;
     juce::TextButton presetButton;
+    juce::TextButton matchButton;
+    std::unique_ptr<MatchPanel> matchPanel;
+    int lastAnalysis = -1;
+    int matchRefreshTick = 0;
     juce::TextButton compareButton;
     juce::TextButton compareCopyButton;
     juce::Slider gainScaleSlider;

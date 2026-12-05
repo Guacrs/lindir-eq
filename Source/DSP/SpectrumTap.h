@@ -44,6 +44,14 @@ public:
     const float* postDecibels() const noexcept { return postSmooth.data(); }
     const float* sidechainDecibels() const noexcept { return sideSmooth.data(); }
     float displayHz(int index) const noexcept;
+
+    // The latest unsmoothed analysis frames, in dB on the display grid, and
+    // how many analyses have run. EQ match averages these. sidechainFresh()
+    // says the last analysis had a full sidechain frame.
+    const float* preFrameDecibels() const noexcept { return preTarget.data(); }
+    const float* sidechainFrameDecibels() const noexcept { return sideTarget.data(); }
+    int analysisCount() const noexcept { return analyses; }
+    bool sidechainFresh() const noexcept { return sideFresh; }
     double sampleRate() const noexcept { return sampleRateHz; }
 
 private:
@@ -80,6 +88,8 @@ private:
     int postCount = 0;
     int sideCount = 0;
     int samplesSinceFft = 0;
+    int analyses = 0;
+    bool sideFresh = false;
     bool primed = false;
     double sampleRateHz = 48000.0;
     double windowSum = 1.0;
