@@ -175,6 +175,23 @@
         { "frequencyHz": 400, "minDb": -9.2, "maxDb": -6.4 },
         { "frequencyHz": 4000, "minDb": -1.4, "maxDb": 0.8 }
       ]
+    },
+    {
+      "name": "natural-phase-mix",
+      "outputGainDb": 0,
+      "bypass": false,
+      "processingMode": "Natural Phase",
+      "bands": [
+        { "band": 1, "type": "Low Cut", "frequencyHz": 80, "gainDb": 0, "q": 0.707, "slopeDb": 12 },
+        { "band": 2, "type": "Low Shelf", "frequencyHz": 140, "gainDb": 2, "q": 0.7, "slopeDb": 12 },
+        { "band": 3, "type": "Bell", "frequencyHz": 450, "gainDb": -2, "q": 1.1, "slopeDb": 12 },
+        { "band": 4, "type": "Bell", "frequencyHz": 2500, "gainDb": 2.5, "q": 1.3, "slopeDb": 12 },
+        { "band": 5, "type": "High Shelf", "frequencyHz": 8000, "gainDb": 3, "q": 0.7, "slopeDb": 12 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 30, "minDb": -22, "maxDb": -10 },
+        { "frequencyHz": 2500, "minDb": 1.2, "maxDb": 4.0 }
+      ]
     }
   ]
 }

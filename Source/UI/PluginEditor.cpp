@@ -33,6 +33,11 @@ public:
         setColour(juce::ResizableWindow::backgroundColourId, palette::canvas);
     }
 
+    juce::Font getComboBoxFont(juce::ComboBox&) override
+    {
+        return juce::Font(12.0f);
+    }
+
     void drawRotarySlider(juce::Graphics& g,
                           int x,
                           int y,
@@ -197,6 +202,16 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     content->addAndMakeVisible(phaseButton);
     phaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::phaseInvert, phaseButton);
+
+    modeBox.setJustificationType(juce::Justification::centredLeft);
+    modeBox.setTooltip("Processing mode");
+
+    for (int index = 0; index < selectableProcessingModeCount; ++index)
+        modeBox.addItem(processingModeNames[index], index + 1);
+
+    content->addAndMakeVisible(modeBox);
+    modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        processor.getState().apvts, ParameterIDs::processingMode, modeBox);
 
     smallButton.setButtonText("S");
     mediumButton.setButtonText("M");
@@ -455,35 +470,37 @@ void PluginEditor::layoutContent(int width, int height)
     auto bar = bounds.removeFromTop(58).reduced(8, 10);
     bar.removeFromLeft(148);
 
-    analyzerBox.setBounds(bar.removeFromLeft(88).withSizeKeepingCentre(88, 28));
-    bar.removeFromLeft(4);
-    sidechainButton.setBounds(bar.removeFromLeft(36).withSizeKeepingCentre(36, 28));
-    bar.removeFromLeft(4);
-    rangeBox.setBounds(bar.removeFromLeft(58).withSizeKeepingCentre(58, 28));
-    bar.removeFromLeft(4);
-    snapButton.setBounds(bar.removeFromLeft(48).withSizeKeepingCentre(48, 28));
-    bar.removeFromLeft(4);
-    scaleBox.setBounds(bar.removeFromLeft(70).withSizeKeepingCentre(70, 28));
-    bar.removeFromLeft(4);
-    fullButton.setBounds(bar.removeFromLeft(44).withSizeKeepingCentre(44, 28));
-    bar.removeFromLeft(4);
-    phaseButton.setBounds(bar.removeFromLeft(54).withSizeKeepingCentre(54, 28));
+    modeBox.setBounds(bar.removeFromLeft(116).withSizeKeepingCentre(116, 28));
+    bar.removeFromLeft(2);
+    analyzerBox.setBounds(bar.removeFromLeft(78).withSizeKeepingCentre(78, 28));
+    bar.removeFromLeft(2);
+    sidechainButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
+    bar.removeFromLeft(2);
+    rangeBox.setBounds(bar.removeFromLeft(48).withSizeKeepingCentre(48, 28));
+    bar.removeFromLeft(2);
+    snapButton.setBounds(bar.removeFromLeft(40).withSizeKeepingCentre(40, 28));
+    bar.removeFromLeft(2);
+    scaleBox.setBounds(bar.removeFromLeft(52).withSizeKeepingCentre(52, 28));
+    bar.removeFromLeft(2);
+    fullButton.setBounds(bar.removeFromLeft(36).withSizeKeepingCentre(36, 28));
+    bar.removeFromLeft(2);
+    phaseButton.setBounds(bar.removeFromLeft(44).withSizeKeepingCentre(44, 28));
 
-    bypassButton.setBounds(bar.removeFromRight(72).withSizeKeepingCentre(72, 28));
-    bar.removeFromRight(4);
-    auto outputArea = bar.removeFromRight(58);
+    bypassButton.setBounds(bar.removeFromRight(62).withSizeKeepingCentre(62, 28));
+    bar.removeFromRight(3);
+    auto outputArea = bar.removeFromRight(48);
     outputLabel.setBounds(outputArea.removeFromBottom(14));
     outputSlider.setBounds(outputArea);
-    bar.removeFromRight(4);
-    auto scaleArea = bar.removeFromRight(58);
+    bar.removeFromRight(3);
+    auto scaleArea = bar.removeFromRight(48);
     gainScaleLabel.setBounds(scaleArea.removeFromBottom(14));
     gainScaleSlider.setBounds(scaleArea);
-    bar.removeFromRight(6);
-    largeButton.setBounds(bar.removeFromRight(26).withSizeKeepingCentre(26, 28));
-    bar.removeFromRight(3);
-    mediumButton.setBounds(bar.removeFromRight(26).withSizeKeepingCentre(26, 28));
-    bar.removeFromRight(3);
-    smallButton.setBounds(bar.removeFromRight(26).withSizeKeepingCentre(26, 28));
+    bar.removeFromRight(4);
+    largeButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
+    bar.removeFromRight(2);
+    mediumButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
+    bar.removeFromRight(2);
+    smallButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
 
     display.setBounds(bounds.reduced(6, 4));
 

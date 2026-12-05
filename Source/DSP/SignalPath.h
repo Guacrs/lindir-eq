@@ -4,6 +4,7 @@
 #pragma once
 
 #include "EqBank.h"
+#include "NaturalPhase.h"
 #include "OutputGain.h"
 
 #include <cmath>
@@ -11,13 +12,12 @@
 namespace lindir
 {
 
-// Realtime render path. Bands run in series, then the output trim.
-// Per-band dynamic gain is applied inside the bank. Phase modes and auto
-// gain belong ahead of OutputGain.
+// Realtime render path. Bands run in series, then the global phase mode,
+// then polarity and the output trim. Auto gain still belongs ahead of OutputGain.
 class SignalPath
 {
 public:
-    void prepare(double sampleRate, int samplesPerBlock, float outputGainDb)
+    void prepare(double sampleRate, int samplesPerBlock, float outputGainDb, ProcessingMode mode)
     {
         bands.prepare(sampleRate, samplesPerBlock);
         gain.setGainDecibels(outputGainDb);
@@ -25,6 +25,7 @@ public:
         const double rate = sampleRate > 1000.0 ? sampleRate : 48000.0;
         phaseCoefficient = static_cast<float>(1.0 - std::exp(-1.0 / (0.01 * rate)));
         phase = phaseTarget;
+        natural.prepare(sampleRate, mode);
     }
 
     void reset() noexcept
@@ -32,13 +33,26 @@ public:
         bands.reset();
         gain.reset();
         phase = phaseTarget;
+        natural.reset();
     }
 
-    void setBandTarget(int index, const BandTarget& target) noexcept { bands.setTarget(index, target); }
+    void setBandTarget(int index, const BandTarget& target) noexcept
+    {
+        bands.setTarget(index, target);
+        natural.setBandTarget(index, target);
+    }
 
     void snapBands() noexcept { bands.snapTargets(); }
 
-    void setGainScale(float scale) noexcept { bands.setGainScale(scale); }
+    void setGainScale(float scale) noexcept
+    {
+        bands.setGainScale(scale);
+        natural.setGainScale(scale);
+    }
+
+    void setProcessingMode(ProcessingMode mode, bool snap) noexcept { natural.setMode(mode, snap); }
+
+    int latencySamples() const noexcept { return natural.latencySamples(); }
 
     void setPhaseInvert(bool inverted) noexcept { phaseTarget = inverted ? -1.0f : 1.0f; }
 
@@ -52,9 +66,13 @@ public:
 
     void silenceDynamicMeter() noexcept { bands.silenceDynamicMeter(); }
 
+    void processBypassed(juce::AudioBuffer<float>& buffer) noexcept { natural.processBypassed(buffer); }
+
     void process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr) noexcept
     {
+        natural.clockBypassDelay(buffer);
         bands.process(buffer, sidechain);
+        natural.process(buffer);
 
         if (std::abs(phase - phaseTarget) > 1.0e-6f)
         {
@@ -77,6 +95,7 @@ public:
 
 private:
     EqBank bands;
+    NaturalPhaseStage natural;
     OutputGain gain;
     float phase = 1.0f;
     float phaseTarget = 1.0f;

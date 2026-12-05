@@ -19,6 +19,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     noteSnap = apvts.getRawParameterValue(ParameterIDs::noteSnap);
     uiScale = apvts.getRawParameterValue(ParameterIDs::uiScale);
     fullScreen = apvts.getRawParameterValue(ParameterIDs::fullScreen);
+    processingMode = apvts.getRawParameterValue(ParameterIDs::processingMode);
 
     for (int index = 0; index < maxBands; ++index)
     {
@@ -113,6 +114,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         juce::ParameterID { ParameterIDs::fullScreen, 1 },
         "Full Screen",
         false));
+
+    juce::StringArray processingNames;
+
+    for (int index = 0; index < selectableProcessingModeCount; ++index)
+        processingNames.add(processingModeNames[index]);
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::processingMode, 1 },
+        "Processing Mode",
+        processingNames,
+        static_cast<int>(ProcessingMode::zeroLatency)));
 
     const auto frequencyRange = juce::NormalisableRange<float> {
         minimumFrequencyHz,
@@ -369,6 +381,15 @@ bool PluginState::isFullScreen() const noexcept
     return fullScreen != nullptr && fullScreen->load() >= 0.5f;
 }
 
+ProcessingMode PluginState::getProcessingMode() const noexcept
+{
+    if (processingMode == nullptr)
+        return ProcessingMode::zeroLatency;
+
+    const int index = juce::jlimit(0, selectableProcessingModeCount - 1, juce::roundToInt(processingMode->load()));
+    return static_cast<ProcessingMode>(index);
+}
+
 bool PluginState::isBypassed() const noexcept
 {
     return bypass != nullptr && bypass->load() >= 0.5f;
@@ -387,7 +408,19 @@ void PluginState::replaceState(const juce::ValueTree& state)
 
     // A session from before a parameter existed has no child for it.
     // Missing parameters go back to their defaults so a later save does not
-    // keep stale values from the instance that loaded the session.
+    // keep stale values from the instance that loaded the session. Sessions
+    // from before this parameter open as Zero Latency.
+    if (! state.getChildWithProperty("id", ParameterIDs::processingMode).isValid())
+    {
+        if (auto* parameter = apvts.getParameter(ParameterIDs::processingMode))
+        {
+            const float fallback = parameter->getDefaultValue();
+
+            if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
+                parameter->setValueNotifyingHost(fallback);
+        }
+    }
+
     const char* fields[] = {
         ParameterIDs::dynamics,
         ParameterIDs::threshold,
