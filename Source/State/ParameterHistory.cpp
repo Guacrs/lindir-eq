@@ -45,7 +45,10 @@ bool ParameterHistory::isUndoable(const juce::String& parameterID)
         ParameterIDs::displayRange,
         ParameterIDs::noteSnap,
         ParameterIDs::uiScale,
-        ParameterIDs::fullScreen
+        ParameterIDs::fullScreen,
+        ParameterIDs::activeFrequency,
+        ParameterIDs::activeGain,
+        ParameterIDs::activeQ
     };
 
     for (const char* id : excluded)

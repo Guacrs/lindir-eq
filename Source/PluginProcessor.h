@@ -6,6 +6,7 @@
 #include "DSP/LevelMeter.h"
 #include "DSP/SignalPath.h"
 #include "DSP/SpectrumTap.h"
+#include "State/ActiveBandLink.h"
 #include "State/CompareSlots.h"
 #include "State/ParameterHistory.h"
 #include "State/PresetLibrary.h"
@@ -62,6 +63,7 @@ public:
     ParameterHistory& getHistory() noexcept { return history; }
     CompareSlots& getCompare() noexcept { return compare; }
     PresetLibrary& getPresets() noexcept { return presets; }
+    ActiveBandLink& getActiveBand() noexcept { return activeBand; }
     void setPresetFolder(const juce::File& folder) { presets = PresetLibrary(folder); }
 
     // Message thread. Loading a preset or the default is one undo step. The
@@ -87,6 +89,7 @@ private:
     ParameterHistory history;
     CompareSlots compare;
     PresetLibrary presets;
+    ActiveBandLink activeBand;
     std::atomic<bool> hostPlaying { false };
     SignalPath signalPath;
     SpectrumTap spectrum;

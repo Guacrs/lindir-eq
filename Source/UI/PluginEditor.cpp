@@ -365,6 +365,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
 
     display.setSelectedBand(firstSolo >= 0 ? firstSolo : placed);
     panel.setBand(display.getSelectedBand());
+    processor.getActiveBand().select(display.getSelectedBand());
 
     for (int index = 0; index < maxBands; ++index)
         processor.getState().apvts.addParameterListener(ParameterIDs::bandId(index, ParameterIDs::solo), this);
@@ -460,6 +461,7 @@ void PluginEditor::selectBand(int index)
 
     panel.setBand(index);
     panel.setGroupCount(display.groupCount());
+    processor.getActiveBand().select(index);
 }
 
 void PluginEditor::parameterChanged(const juce::String& parameterID, float newValue)
