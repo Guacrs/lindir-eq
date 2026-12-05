@@ -201,6 +201,93 @@ void EqDisplay::updateCollisions()
     }
 }
 
+namespace
+{
+float gridHz(int bin) noexcept
+{
+    return static_cast<float>(10.0 * std::pow(3000.0, static_cast<double>(bin) / (SpectrumTap::displayBins - 1)));
+}
+} // namespace
+
+void EqDisplay::setOverlays(const std::vector<InstanceRegistry::Picture>& pictures)
+{
+    overlays.clear();
+
+    for (const auto& picture : pictures)
+    {
+        Overlay overlay;
+        overlay.name = picture.name;
+        overlay.colour = picture.colour.isTransparent() ? palette::sidechainTrace : picture.colour;
+        overlay.curveDb.fill(0.0f);
+        const double rate = picture.sampleRate;
+        const int solo = firstSoloBand(picture.bands.data(), maxBands);
+
+        for (int index = 0; index < maxBands; ++index)
+        {
+            const auto& band = picture.bands[static_cast<size_t>(index)];
+
+            if (! band.enabled || (solo >= 0 && index != solo))
+                continue;
+
+            const DesignedBand designed = designBand(band.type, band.frequencyHz, scaledGainDb(band.gainDb, picture.gainScale),
+                                                     band.q, band.slopeIndex, rate);
+
+            for (int bin = 0; bin < SpectrumTap::displayBins; ++bin)
+                overlay.curveDb[static_cast<size_t>(bin)] += designedMagnitudeDb(designed, gridHz(bin), rate);
+        }
+
+        overlays.push_back(overlay);
+    }
+
+    repaint();
+}
+
+float EqDisplay::overlayDbAt(int overlay, int bin) const noexcept
+{
+    if (overlay < 0 || overlay >= static_cast<int>(overlays.size()) || bin < 0 || bin >= SpectrumTap::displayBins)
+        return 0.0f;
+
+    return overlays[static_cast<size_t>(overlay)].curveDb[static_cast<size_t>(bin)];
+}
+
+void EqDisplay::paintOverlays(juce::Graphics& g, const GraphMap& map) const
+{
+    for (const auto& overlay : overlays)
+    {
+        juce::Path path;
+        int loudest = 0;
+
+        for (int bin = 0; bin < SpectrumTap::displayBins; ++bin)
+        {
+            const float hz = gridHz(bin);
+
+            if (static_cast<double>(hz) > spectrumRate * 0.49)
+                break;
+
+            const juce::Point<float> point { map.xForHz(hz), map.yForDb(overlay.curveDb[static_cast<size_t>(bin)]) };
+
+            if (bin == 0)
+                path.startNewSubPath(point);
+            else
+                path.lineTo(point);
+
+            if (std::abs(overlay.curveDb[static_cast<size_t>(bin)]) > std::abs(overlay.curveDb[static_cast<size_t>(loudest)]))
+                loudest = bin;
+        }
+
+        juce::Path dashed;
+        const float dashes[] = { 6.0f, 4.0f };
+        juce::PathStrokeType(1.4f).createDashedStroke(dashed, path, dashes, 2);
+        g.setColour(overlay.colour.withAlpha(0.85f));
+        g.fillPath(dashed);
+
+        const float labelX = map.xForHz(gridHz(loudest));
+        const float labelY = map.yForDb(overlay.curveDb[static_cast<size_t>(loudest)]);
+        g.setFont(juce::Font(11.0f));
+        g.drawText(overlay.name, juce::Rectangle<float>(labelX - 60.0f, labelY - 18.0f, 120.0f, 14.0f), juce::Justification::centred, true);
+    }
+}
+
 void EqDisplay::setSketchMode(bool on)
 {
     sketchMode = on;
@@ -698,6 +785,7 @@ void EqDisplay::paint(juce::Graphics& g)
         strokeSpectrum(postDecibels, palette::copper, 0.22f, 0.85f);
 
     paintCollisions(g, map);
+    paintOverlays(g, map);
     paintSketch(g, map);
 
     for (int index = 0; index < maxBands; ++index)

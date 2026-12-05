@@ -6,6 +6,7 @@
 #include "GraphGeometry.h"
 #include "PluginProcessor.h"
 #include "Sketch.h"
+#include "State/InstanceRegistry.h"
 
 #include <array>
 #include <functional>
@@ -54,6 +55,12 @@ public:
     bool isSketching() const noexcept { return sketch != nullptr && sketch->isActive(); }
     std::function<void(int firstBand)> onSketchApplied;
 
+    // Curves of other Lindir instances drawn over the plot, dashed, in the
+    // track's colour, with the track name.
+    void setOverlays(const std::vector<InstanceRegistry::Picture>& pictures);
+    int overlayCount() const noexcept { return static_cast<int>(overlays.size()); }
+    float overlayDbAt(int overlay, int bin) const noexcept;
+
     // Sketch input in plot coordinates. The mouse handlers call these; tests
     // call them directly.
     void sketchBegin(juce::Point<float> position);
@@ -94,6 +101,7 @@ private:
     void paintPiano(juce::Graphics& g, const GraphMap& map) const;
     void paintCollisions(juce::Graphics& g, const GraphMap& map) const;
     void paintSketch(juce::Graphics& g, const GraphMap& map) const;
+    void paintOverlays(juce::Graphics& g, const GraphMap& map) const;
     void updateCollisions();
     int pianoNoteAt(const GraphMap& map, float x, float y) const;
     bool closeToSpectrum(const GraphMap& map, float x, float y, const float*& trace) const;
@@ -111,6 +119,15 @@ private:
     bool collisionsLive = false;
     bool sketchMode = false;
     std::unique_ptr<Sketch> sketch;
+
+    struct Overlay
+    {
+        juce::String name;
+        juce::Colour colour;
+        std::array<float, SpectrumTap::displayBins> curveDb {};
+    };
+
+    std::vector<Overlay> overlays;
     std::array<float, SpectrumTap::displayBins> collisionNow {};
     std::array<float, SpectrumTap::displayBins> collisionShown {};
     AnalyzerMode analyzerMode = AnalyzerMode::both;
