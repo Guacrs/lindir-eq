@@ -96,6 +96,7 @@ private:
     juce::TextButton presetButton;
     juce::TextButton matchButton;
     juce::ComboBox characterBox;
+    juce::TextButton sketchButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> characterAttachment;
     std::unique_ptr<MatchPanel> matchPanel;
     int lastAnalysis = -1;

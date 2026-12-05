@@ -312,6 +312,16 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     for (int index = 0; index < characterCount; ++index)
         characterBox.addItem(characterNames[index], index + 1);
 
+    sketchButton.setButtonText("Sketch");
+    sketchButton.setClickingTogglesState(true);
+    sketchButton.setTooltip(hints::sketch);
+    sketchButton.onClick = [this] { display.setSketchMode(sketchButton.getToggleState()); };
+    content->addAndMakeVisible(sketchButton);
+    display.onSketchApplied = [this] (int firstBand) {
+        selectBand(firstBand);
+        afterHistoryMove();
+    };
+
     characterBox.setJustificationType(juce::Justification::centred);
     characterBox.setTooltip(hints::character);
     content->addAndMakeVisible(characterBox);
@@ -981,6 +991,8 @@ void PluginEditor::layoutContent(int width, int height)
     matchButton.setBounds(meterColumn.removeFromTop(28).reduced(4, 1));
     meterColumn.removeFromTop(4);
     characterBox.setBounds(meterColumn.removeFromTop(26).reduced(4, 0));
+    meterColumn.removeFromTop(4);
+    sketchButton.setBounds(meterColumn.removeFromTop(28).reduced(4, 1));
     meterColumn.removeFromTop(4);
     meter.setBounds(meterColumn);
     display.setBounds(bounds.reduced(6, 4));

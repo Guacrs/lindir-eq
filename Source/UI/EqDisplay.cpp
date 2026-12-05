@@ -4,6 +4,7 @@
 #include "EqDisplay.h"
 
 #include "Collision.h"
+#include "State/BandWriter.h"
 #include "HelpHints.h"
 
 #include "BandClipboard.h"
@@ -198,6 +199,95 @@ void EqDisplay::updateCollisions()
         const float coefficient = target > collisionShown[i] ? 0.5f : 0.08f;
         collisionShown[i] += (target - collisionShown[i]) * coefficient;
     }
+}
+
+void EqDisplay::setSketchMode(bool on)
+{
+    sketchMode = on;
+
+    if (! on && sketch != nullptr)
+        sketch->cancel();
+
+    setMouseCursor(on ? juce::MouseCursor::CrosshairCursor : juce::MouseCursor::NormalCursor);
+    repaint();
+}
+
+void EqDisplay::sketchBegin(juce::Point<float> position)
+{
+    if (sketch == nullptr)
+    {
+        std::vector<float> hz(static_cast<size_t>(SpectrumTap::displayBins));
+
+        for (int index = 0; index < SpectrumTap::displayBins; ++index)
+            hz[static_cast<size_t>(index)] = static_cast<float>(10.0 * std::pow(3000.0, static_cast<double>(index) / (SpectrumTap::displayBins - 1)));
+
+        sketch = std::make_unique<Sketch>(std::move(hz));
+    }
+
+    const GraphMap map = mapFor(getLocalBounds().toFloat());
+    sketch->begin(map.hzForX(position.x), map.dbForY(position.y));
+    repaint();
+}
+
+void EqDisplay::sketchMove(juce::Point<float> position)
+{
+    if (! isSketching())
+        return;
+
+    const GraphMap map = mapFor(getLocalBounds().toFloat());
+    sketch->add(map.hzForX(position.x), map.dbForY(position.y));
+    repaint();
+}
+
+std::vector<int> EqDisplay::sketchEnd()
+{
+    if (! isSketching())
+        return {};
+
+    sketch->end();
+    BandTarget bands[maxBands];
+
+    for (int index = 0; index < maxBands; ++index)
+        bands[index] = processor.getState().bandTarget(index);
+
+    const double rate = processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0;
+    const float scale = processor.getState().getGainScale();
+    auto fitted = sketch->fit(bands, maxBands, rate, scale, sketchBandBudget);
+
+    // The plot shows gains after the gain scale; store them before it.
+    if (scale > 0.01f)
+        for (auto& band : fitted)
+            band.gainDb = juce::jlimit(minimumGainDb, maximumGainDb, band.gainDb / scale);
+
+    const auto written = writeBandsIntoEmptySlots(processor.getState(), processor.getHistory(), fitted);
+    sketch->cancel();
+    curvesValid = false;
+    repaint();
+
+    if (! written.empty() && onSketchApplied)
+        onSketchApplied(written.front());
+
+    return written;
+}
+
+void EqDisplay::paintSketch(juce::Graphics& g, const GraphMap& map) const
+{
+    if (! isSketching())
+        return;
+
+    const auto& stroke = sketch->stroke();
+
+    if (stroke.size() < 2)
+        return;
+
+    juce::Path path;
+    path.startNewSubPath(map.xForHz(stroke.front().x), map.yForDb(stroke.front().y));
+
+    for (size_t i = 1; i < stroke.size(); ++i)
+        path.lineTo(map.xForHz(stroke[i].x), map.yForDb(stroke[i].y));
+
+    g.setColour(palette::ivory.withAlpha(0.9f));
+    g.strokePath(path, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 void EqDisplay::paintCollisions(juce::Graphics& g, const GraphMap& map) const
@@ -608,6 +698,7 @@ void EqDisplay::paint(juce::Graphics& g)
         strokeSpectrum(postDecibels, palette::copper, 0.22f, 0.85f);
 
     paintCollisions(g, map);
+    paintSketch(g, map);
 
     for (int index = 0; index < maxBands; ++index)
     {
@@ -884,8 +975,11 @@ juce::String EqDisplay::hintAt(juce::Point<float> position)
 juce::String EqDisplay::getTooltip()
 {
     // No hints while a drag or the value editor is in progress.
-    if (dragging || rangeDrag || valueEditorBand >= 0)
+    if (dragging || rangeDrag || valueEditorBand >= 0 || isSketching())
         return {};
+
+    if (sketchMode)
+        return getPlotBounds().contains(getMouseXYRelative().toFloat()) ? hints::plotSketch : juce::String();
 
     return hintAt(getMouseXYRelative().toFloat());
 }
@@ -900,6 +994,13 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
 {
     if (valueEditorBand >= 0)
         commitValueEditor();
+
+    if (sketchMode && ! event.mods.isPopupMenu() && getPlotBounds().contains(event.position))
+    {
+        endEdits();
+        sketchBegin(event.position);
+        return;
+    }
 
     endEdits();
     rangeDrag = false;
@@ -1061,6 +1162,12 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
 
 void EqDisplay::mouseDrag(const juce::MouseEvent& event)
 {
+    if (isSketching())
+    {
+        sketchMove(event.position);
+        return;
+    }
+
     const GraphMap map = mapFor(getLocalBounds().toFloat());
     const bool fine = event.mods.isShiftDown();
     const float scale = processor.getState().getGainScale();
@@ -1111,6 +1218,12 @@ void EqDisplay::mouseDrag(const juce::MouseEvent& event)
 
 void EqDisplay::mouseUp(const juce::MouseEvent& event)
 {
+    if (isSketching())
+    {
+        sketchEnd();
+        return;
+    }
+
     const float travel = std::abs(event.position.x - pressX) + std::abs(event.position.y - pressY);
     endEdits();
 
@@ -1614,6 +1727,9 @@ bool EqDisplay::keyPressed(const juce::KeyPress& key)
 
     if (key == juce::KeyPress::escapeKey)
     {
+        if (sketch != nullptr && sketch->isActive())
+            sketch->cancel();
+
         hideValueEditor();
         return true;
     }
