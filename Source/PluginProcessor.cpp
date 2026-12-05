@@ -13,7 +13,8 @@ LindirEQAudioProcessor::LindirEQAudioProcessor()
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       state(*this),
-      history(state.apvts)
+      history(state.apvts),
+      compare(state.apvts, history)
 {
 }
 

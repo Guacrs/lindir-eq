@@ -36,6 +36,8 @@ public:
     void selectBand(int index);
     bool undo();
     bool redo();
+    void toggleCompare();
+    void copyCompare();
 
 private:
     class LookAndFeel;
@@ -47,6 +49,10 @@ private:
     void layoutContent(int width, int height);
     void timerCallback() override;
     void refreshHistoryButtons();
+    void refreshCompareButtons();
+    void showViewMenu();
+    void setChoice(const char* parameterID, int index);
+    void setToggle(const char* parameterID, bool on);
     void afterHistoryMove();
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     int firstPlacedBand() const;
@@ -69,16 +75,12 @@ private:
     OutputMeter meter;
     juce::ComboBox analyzerBox;
     juce::TextButton sidechainButton;
-    juce::ComboBox rangeBox;
-    juce::ComboBox scaleBox;
-    juce::TextButton snapButton;
-    juce::TextButton fullButton;
+    juce::TextButton viewButton;
     juce::TextButton phaseButton;
     juce::ComboBox modeBox;
     juce::ComboBox qualityBox;
-    juce::TextButton smallButton;
-    juce::TextButton mediumButton;
-    juce::TextButton largeButton;
+    juce::TextButton compareButton;
+    juce::TextButton compareCopyButton;
     juce::Slider gainScaleSlider;
     juce::Label gainScaleLabel;
     juce::Slider outputSlider;
@@ -87,10 +89,6 @@ private:
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> analyzerAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> sidechainAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rangeAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> scaleAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> snapAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fullAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> phaseAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> qualityAttachment;

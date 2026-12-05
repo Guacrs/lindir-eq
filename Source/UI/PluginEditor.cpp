@@ -267,27 +267,10 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     sidechainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::sidechainTrace, sidechainButton);
 
-    rangeBox.addItemList(displayRangeNames(), 1);
-    content->addAndMakeVisible(rangeBox);
-    rangeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        processor.getState().apvts, ParameterIDs::displayRange, rangeBox);
-
-    scaleBox.addItemList(uiScaleNames(), 1);
-    content->addAndMakeVisible(scaleBox);
-    scaleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
-        processor.getState().apvts, ParameterIDs::uiScale, scaleBox);
-
-    snapButton.setClickingTogglesState(true);
-    snapButton.setButtonText("Snap");
-    content->addAndMakeVisible(snapButton);
-    snapAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
-        processor.getState().apvts, ParameterIDs::noteSnap, snapButton);
-
-    fullButton.setClickingTogglesState(true);
-    fullButton.setButtonText("Full");
-    content->addAndMakeVisible(fullButton);
-    fullAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
-        processor.getState().apvts, ParameterIDs::fullScreen, fullButton);
+    viewButton.setButtonText("View");
+    viewButton.setTooltip("Plot range, note snap, window scale and size");
+    viewButton.onClick = [this] { showViewMenu(); };
+    content->addAndMakeVisible(viewButton);
 
     phaseButton.setClickingTogglesState(true);
     phaseButton.setButtonText("Invert");
@@ -316,15 +299,12 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     qualityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::linearQuality, qualityBox);
 
-    smallButton.setButtonText("S");
-    mediumButton.setButtonText("M");
-    largeButton.setButtonText("L");
-    smallButton.onClick = [this] { setBaseSize(smallWidth, smallHeight); };
-    mediumButton.onClick = [this] { setBaseSize(editorWidth, editorHeight); };
-    largeButton.onClick = [this] { setBaseSize(largeWidth, largeHeight); };
-    content->addAndMakeVisible(smallButton);
-    content->addAndMakeVisible(mediumButton);
-    content->addAndMakeVisible(largeButton);
+    compareButton.setTooltip("Switch between the A and B states");
+    compareButton.onClick = [this] { toggleCompare(); };
+    compareCopyButton.onClick = [this] { copyCompare(); };
+    content->addAndMakeVisible(compareButton);
+    content->addAndMakeVisible(compareCopyButton);
+    refreshCompareButtons();
 
     outputSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     outputSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
@@ -541,6 +521,90 @@ void PluginEditor::afterHistoryMove()
     refreshHistoryButtons();
 }
 
+void PluginEditor::toggleCompare()
+{
+    processor.getCompare().toggle();
+    afterHistoryMove();
+    refreshCompareButtons();
+}
+
+void PluginEditor::copyCompare()
+{
+    processor.getCompare().copyActiveToOther();
+    refreshCompareButtons();
+}
+
+void PluginEditor::refreshCompareButtons()
+{
+    const auto slot = processor.getCompare().active();
+    const juce::String from = CompareSlots::name(slot);
+    const juce::String to = CompareSlots::name(CompareSlots::other(slot));
+
+    if (compareButton.getButtonText() != from)
+    {
+        compareButton.setButtonText(from);
+        compareCopyButton.setButtonText(from + juce::String(juce::CharPointer_UTF8("\xe2\x86\x92")) + to);
+        compareCopyButton.setTooltip("Copy " + from + " to " + to);
+    }
+}
+
+void PluginEditor::setChoice(const char* parameterID, int index)
+{
+    if (auto* parameter = dynamic_cast<juce::AudioParameterChoice*>(processor.getState().apvts.getParameter(parameterID)))
+    {
+        parameter->beginChangeGesture();
+        *parameter = index;
+        parameter->endChangeGesture();
+    }
+}
+
+void PluginEditor::setToggle(const char* parameterID, bool on)
+{
+    if (auto* parameter = dynamic_cast<juce::AudioParameterBool*>(processor.getState().apvts.getParameter(parameterID)))
+    {
+        parameter->beginChangeGesture();
+        *parameter = on;
+        parameter->endChangeGesture();
+    }
+}
+
+void PluginEditor::showViewMenu()
+{
+    auto& apvts = processor.getState().apvts;
+    juce::PopupMenu range;
+    const auto rangeNames = displayRangeNames();
+    const int rangeIndex = dynamic_cast<juce::AudioParameterChoice*>(apvts.getParameter(ParameterIDs::displayRange))->getIndex();
+
+    for (int index = 0; index < rangeNames.size(); ++index)
+        range.addItem(rangeNames[index] + " dB", true, index == rangeIndex, [this, index] {
+            setChoice(ParameterIDs::displayRange, index);
+        });
+
+    juce::PopupMenu scale;
+    const auto scaleNames = uiScaleNames();
+    const int scaleIndex = dynamic_cast<juce::AudioParameterChoice*>(apvts.getParameter(ParameterIDs::uiScale))->getIndex();
+
+    for (int index = 0; index < scaleNames.size(); ++index)
+        scale.addItem(scaleNames[index] + "%", true, index == scaleIndex, [this, index] {
+            setChoice(ParameterIDs::uiScale, index);
+        });
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Plot");
+    menu.addSubMenu("Range", range);
+    const bool snap = processor.getState().isNoteSnapEnabled();
+    menu.addItem("Snap to notes", true, snap, [this, snap] { setToggle(ParameterIDs::noteSnap, ! snap); });
+    menu.addSectionHeader("Window");
+    menu.addSubMenu("Scale", scale);
+    menu.addItem("Small", [this] { setBaseSize(smallWidth, smallHeight); });
+    menu.addItem("Medium", [this] { setBaseSize(editorWidth, editorHeight); });
+    menu.addItem("Large", [this] { setBaseSize(largeWidth, largeHeight); });
+    const bool full = processor.getState().isFullScreen();
+    menu.addItem("Full screen", true, full, [this, full] { setToggle(ParameterIDs::fullScreen, ! full); });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&viewButton));
+}
+
 void PluginEditor::refreshHistoryButtons()
 {
     const auto& history = processor.getHistory();
@@ -556,6 +620,7 @@ void PluginEditor::timerCallback()
 {
     processor.getHistory().poll(nowMs(), processor.isHostPlaying());
     refreshHistoryButtons();
+    refreshCompareButtons();
 
     const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
     const bool sidechainConnected = processor.isSidechainConnected();
@@ -679,19 +744,17 @@ void PluginEditor::layoutContent(int width, int height)
     bar.removeFromLeft(2);
     sidechainButton.setBounds(bar.removeFromLeft(32).withSizeKeepingCentre(32, 28));
     bar.removeFromLeft(2);
-    rangeBox.setBounds(bar.removeFromLeft(48).withSizeKeepingCentre(48, 28));
-    bar.removeFromLeft(2);
-    snapButton.setBounds(bar.removeFromLeft(40).withSizeKeepingCentre(40, 28));
-    bar.removeFromLeft(2);
-    scaleBox.setBounds(bar.removeFromLeft(52).withSizeKeepingCentre(52, 28));
-    bar.removeFromLeft(2);
-    fullButton.setBounds(bar.removeFromLeft(36).withSizeKeepingCentre(36, 28));
+    viewButton.setBounds(bar.removeFromLeft(48).withSizeKeepingCentre(48, 28));
     bar.removeFromLeft(2);
     phaseButton.setBounds(bar.removeFromLeft(44).withSizeKeepingCentre(44, 28));
     bar.removeFromLeft(6);
     undoButton->setBounds(bar.removeFromLeft(28).withSizeKeepingCentre(28, 28));
     bar.removeFromLeft(2);
     redoButton->setBounds(bar.removeFromLeft(28).withSizeKeepingCentre(28, 28));
+    bar.removeFromLeft(6);
+    compareButton.setBounds(bar.removeFromLeft(28).withSizeKeepingCentre(28, 28));
+    bar.removeFromLeft(2);
+    compareCopyButton.setBounds(bar.removeFromLeft(50).withSizeKeepingCentre(50, 28));
 
     bypassButton.setBounds(bar.removeFromRight(62).withSizeKeepingCentre(62, 28));
     bar.removeFromRight(3);
@@ -702,12 +765,6 @@ void PluginEditor::layoutContent(int width, int height)
     auto scaleArea = bar.removeFromRight(48);
     gainScaleLabel.setBounds(scaleArea.removeFromBottom(14));
     gainScaleSlider.setBounds(scaleArea);
-    bar.removeFromRight(4);
-    largeButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
-    bar.removeFromRight(2);
-    mediumButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
-    bar.removeFromRight(2);
-    smallButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
 
     meter.setBounds(bounds.removeFromRight(112).reduced(4, 4));
     display.setBounds(bounds.reduced(6, 4));
