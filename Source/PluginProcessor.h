@@ -8,6 +8,7 @@
 #include "DSP/SpectrumTap.h"
 #include "State/ActiveBandLink.h"
 #include "State/CompareSlots.h"
+#include "State/InstanceRegistry.h"
 #include "State/MatchSession.h"
 #include "State/ParameterHistory.h"
 #include "State/PresetLibrary.h"
@@ -51,6 +52,15 @@ public:
 
     juce::AudioProcessorParameter* getBypassParameter() const override;
 
+    // Logic passes the track name and colour here.
+    void updateTrackProperties(const TrackProperties& properties) override;
+
+    // This instance in the process-wide registry, and a fresh picture of it
+    // there. publishPicture() also runs from a 5 Hz timer.
+    int getInstanceId() const noexcept { return instanceId; }
+    void publishPicture();
+    juce::String getTrackName() const;
+
     bool isSidechainConnected() const noexcept;
 
     // Current dynamic gain for one band, in dB. Lock-free; safe on the message thread.
@@ -87,12 +97,27 @@ private:
     void syncOutputGain(bool snap) noexcept;
     void syncBands(bool snap) noexcept;
 
+    struct PublishTimer : juce::Timer
+    {
+        std::function<void()> tick;
+        void timerCallback() override
+        {
+            if (tick)
+                tick();
+        }
+    };
+
     PluginState state;
     ParameterHistory history;
     CompareSlots compare;
     PresetLibrary presets;
     ActiveBandLink activeBand;
     MatchSession match;
+    int instanceId = 0;
+    juce::String trackName;
+    juce::Colour trackColour;
+    mutable juce::SpinLock trackLock;
+    PublishTimer publisher;
     std::atomic<bool> hostPlaying { false };
     SignalPath signalPath;
     SpectrumTap spectrum;

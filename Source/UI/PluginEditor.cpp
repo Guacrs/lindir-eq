@@ -312,6 +312,11 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     for (int index = 0; index < characterCount; ++index)
         characterBox.addItem(characterNames[index], index + 1);
 
+    tracksButton.setButtonText("Tracks");
+    tracksButton.setTooltip(hints::tracks);
+    tracksButton.onClick = [this] { showTracksMenu(); };
+    content->addAndMakeVisible(tracksButton);
+
     sketchButton.setButtonText("Sketch");
     sketchButton.setClickingTogglesState(true);
     sketchButton.setTooltip(hints::sketch);
@@ -724,6 +729,83 @@ void PluginEditor::feedMatch(bool sidechainConnected)
     }
 }
 
+void PluginEditor::setOverlayShown(int instanceId, bool shown)
+{
+    if (shown)
+        overlayIds.insert(instanceId);
+    else
+        overlayIds.erase(instanceId);
+
+    refreshOverlays();
+}
+
+void PluginEditor::refreshOverlays()
+{
+    std::vector<InstanceRegistry::Picture> shown;
+    std::set<int> alive;
+
+    for (const auto& picture : instanceRegistry().others(processor.getInstanceId()))
+    {
+        alive.insert(picture.id);
+
+        if (overlayIds.count(picture.id) > 0)
+            shown.push_back(picture);
+    }
+
+    // An instance that was removed from the session drops out.
+    for (auto it = overlayIds.begin(); it != overlayIds.end();)
+        it = alive.count(*it) > 0 ? std::next(it) : overlayIds.erase(it);
+
+    display.setOverlays(shown);
+    tracksButton.setToggleState(! overlayIds.empty(), juce::dontSendNotification);
+}
+
+bool PluginEditor::useInstanceAsReference(int instanceId)
+{
+    InstanceRegistry::Picture picture;
+
+    if (! instanceRegistry().find(instanceId, picture) || ! picture.hasSpectrum)
+        return false;
+
+    auto& match = processor.getMatch();
+    match.setSnapshot(std::vector<float>(picture.spectrumDb.begin(), picture.spectrumDb.end()));
+    match.setSource(MatchSession::Source::snapshot);
+    showMatch(true);
+    return true;
+}
+
+void PluginEditor::showTracksMenu()
+{
+    juce::PopupMenu menu;
+    const auto others = instanceRegistry().others(processor.getInstanceId());
+
+    if (others.empty())
+        menu.addItem("No other Lindir EQ in this session", false, false, [] {});
+
+    for (const auto& picture : others)
+    {
+        juce::PopupMenu item;
+        const int id = picture.id;
+        const bool shown = isOverlayShown(id);
+        item.addItem("Show curve here", true, shown, [this, id, shown] { setOverlayShown(id, ! shown); });
+        item.addItem(picture.hasSpectrum ? "Use its spectrum as match reference"
+                                         : "Use its spectrum as match reference (open its analyzer first)",
+                     picture.hasSpectrum, false, [this, id] { useInstanceAsReference(id); });
+        menu.addSubMenu(picture.name, item, true, nullptr, shown);
+    }
+
+    if (! overlayIds.empty())
+    {
+        menu.addSeparator();
+        menu.addItem("Hide all curves", [this] {
+            overlayIds.clear();
+            refreshOverlays();
+        });
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&tracksButton));
+}
+
 void PluginEditor::showMatch(bool show)
 {
     if (show && matchPanel == nullptr)
@@ -835,6 +917,12 @@ void PluginEditor::timerCallback()
     refreshHistoryButtons();
     refreshCompareButtons();
     refreshPresetButton();
+
+    if (! overlayIds.empty() && ++overlayTick >= 6)
+    {
+        overlayTick = 0;
+        refreshOverlays();
+    }
 
     const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
     const bool sidechainConnected = processor.isSidechainConnected();
@@ -993,6 +1081,8 @@ void PluginEditor::layoutContent(int width, int height)
     characterBox.setBounds(meterColumn.removeFromTop(26).reduced(4, 0));
     meterColumn.removeFromTop(4);
     sketchButton.setBounds(meterColumn.removeFromTop(28).reduced(4, 1));
+    meterColumn.removeFromTop(4);
+    tracksButton.setBounds(meterColumn.removeFromTop(28).reduced(4, 1));
     meterColumn.removeFromTop(4);
     meter.setBounds(meterColumn);
     display.setBounds(bounds.reduced(6, 4));

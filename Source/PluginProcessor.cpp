@@ -19,9 +19,65 @@ LindirEQAudioProcessor::LindirEQAudioProcessor()
       match(state, history)
 {
     activeBand.start();
+    instanceId = instanceRegistry().add();
+    publisher.tick = [this] { publishPicture(); };
+    publisher.startTimerHz(5);
 }
 
-LindirEQAudioProcessor::~LindirEQAudioProcessor() = default;
+LindirEQAudioProcessor::~LindirEQAudioProcessor()
+{
+    publisher.stopTimer();
+    instanceRegistry().remove(instanceId);
+}
+
+void LindirEQAudioProcessor::updateTrackProperties(const TrackProperties& properties)
+{
+    {
+        const juce::SpinLock::ScopedLockType guard(trackLock);
+        trackName = properties.name;
+        trackColour = properties.colour;
+    }
+
+    publishPicture();
+}
+
+juce::String LindirEQAudioProcessor::getTrackName() const
+{
+    const juce::SpinLock::ScopedLockType guard(trackLock);
+    return trackName;
+}
+
+void LindirEQAudioProcessor::publishPicture()
+{
+    InstanceRegistry::Picture picture;
+    picture.id = instanceId;
+
+    {
+        const juce::SpinLock::ScopedLockType guard(trackLock);
+        picture.name = trackName.isNotEmpty() ? trackName : "Lindir EQ " + juce::String(instanceId);
+        picture.colour = trackColour;
+    }
+
+    for (int index = 0; index < maxBands; ++index)
+        picture.bands[static_cast<size_t>(index)] = state.bandTarget(index);
+
+    picture.gainScale = state.getGainScale();
+    picture.sampleRate = getSampleRate() > 1000.0 ? getSampleRate() : 48000.0;
+
+    // The spectrum is only live while this instance is capturing, which is
+    // while its editor shows the analyzer or listens for a match.
+    if (spectrum.isCapturing())
+    {
+        const float* post = spectrum.postDecibels();
+
+        for (int bin = 0; bin < InstanceRegistry::spectrumBins && bin < SpectrumTap::displayBins; ++bin)
+            picture.spectrumDb[static_cast<size_t>(bin)] = post[bin];
+
+        picture.hasSpectrum = true;
+    }
+
+    instanceRegistry().publish(picture);
+}
 
 void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {

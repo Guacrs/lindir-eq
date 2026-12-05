@@ -6,6 +6,8 @@
 #include "BandPanel.h"
 #include "EqDisplay.h"
 #include "MatchPanel.h"
+
+#include <set>
 #include "OutputMeter.h"
 
 namespace lindir
@@ -45,6 +47,13 @@ public:
     void setHintsEnabled(bool enabled);
     bool hasTooltipWindow() const noexcept { return tooltips != nullptr; }
 
+    // Other Lindir instances: overlay their curves, or borrow a spectrum as
+    // the EQ match reference.
+    void setOverlayShown(int instanceId, bool shown);
+    bool isOverlayShown(int instanceId) const { return overlayIds.count(instanceId) > 0; }
+    bool useInstanceAsReference(int instanceId);
+    void refreshOverlays();
+
     void showMatch(bool show);
     bool isMatchShowing() const noexcept { return matchPanel != nullptr && matchPanel->isVisible(); }
 
@@ -62,6 +71,7 @@ private:
     void refreshCompareButtons();
     void showViewMenu();
     void showPresetMenu();
+    void showTracksMenu();
     void askPresetName();
     void refreshPresetButton();
     void setChoice(const char* parameterID, int index);
@@ -97,6 +107,9 @@ private:
     juce::TextButton matchButton;
     juce::ComboBox characterBox;
     juce::TextButton sketchButton;
+    juce::TextButton tracksButton;
+    std::set<int> overlayIds;
+    int overlayTick = 0;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> characterAttachment;
     std::unique_ptr<MatchPanel> matchPanel;
     int lastAnalysis = -1;
