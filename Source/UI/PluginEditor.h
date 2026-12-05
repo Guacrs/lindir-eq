@@ -34,14 +34,20 @@ public:
     bool keyPressed(const juce::KeyPress&) override;
     void applySavedSize();
     void selectBand(int index);
+    bool undo();
+    bool redo();
 
 private:
     class LookAndFeel;
     class Content;
+    class HistoryButton;
+    class ActivityListener;
 
     void paintContent(juce::Graphics&);
     void layoutContent(int width, int height);
     void timerCallback() override;
+    void refreshHistoryButtons();
+    void afterHistoryMove();
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     int firstPlacedBand() const;
     void setBaseSize(int width, int height);
@@ -55,6 +61,9 @@ private:
     bool applyingSize = false;
 
     std::unique_ptr<Content> content;
+    std::unique_ptr<ActivityListener> activity;
+    std::unique_ptr<HistoryButton> undoButton;
+    std::unique_ptr<HistoryButton> redoButton;
     EqDisplay display;
     BandPanel panel;
     OutputMeter meter;

@@ -6,6 +6,7 @@
 #include "DSP/LevelMeter.h"
 #include "DSP/SignalPath.h"
 #include "DSP/SpectrumTap.h"
+#include "State/ParameterHistory.h"
 #include "State/PluginState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -56,6 +57,12 @@ public:
     SpectrumTap& getSpectrum() noexcept { return spectrum; }
     const SpectrumTap& getSpectrum() const noexcept { return spectrum; }
 
+    ParameterHistory& getHistory() noexcept { return history; }
+
+    // Transport state from the last processed block. Undo uses it to tell
+    // playback automation apart from edits.
+    bool isHostPlaying() const noexcept { return hostPlaying.load(std::memory_order_relaxed); }
+
     LevelMeter::Reading getOutputMeter() const noexcept { return meter.read(); }
     void resetOutputPeakHold() noexcept { meter.requestPeakReset(); }
     float getAutoGainDecibels() const noexcept { return signalPath.autoGainDecibels(); }
@@ -65,6 +72,8 @@ private:
     void syncBands(bool snap) noexcept;
 
     PluginState state;
+    ParameterHistory history;
+    std::atomic<bool> hostPlaying { false };
     SignalPath signalPath;
     SpectrumTap spectrum;
     LevelMeter meter;

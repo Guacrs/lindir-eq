@@ -12,7 +12,8 @@ LindirEQAudioProcessor::LindirEQAudioProcessor()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      state(*this)
+      state(*this),
+      history(state.apvts)
 {
 }
 
@@ -70,6 +71,14 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 {
     juce::ignoreUnused(midi);
     juce::ScopedNoDenormals noDenormals;
+
+    bool playing = false;
+
+    if (auto* head = getPlayHead())
+        if (const auto position = head->getPosition())
+            playing = position->getIsPlaying();
+
+    hostPlaying.store(playing, std::memory_order_relaxed);
 
     const int numSamples = buffer.getNumSamples();
     auto main = getBusBuffer(buffer, true, 0);
@@ -205,6 +214,7 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     syncOutputGain(true);
     syncBands(true);
     signalPath.snapAutoGain();
+    history.requestReset();
 
     if (getLatencySamples() != signalPath.latencySamples())
         setLatencySamples(signalPath.latencySamples());
