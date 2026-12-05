@@ -51,6 +51,9 @@ private:
     void refreshHistoryButtons();
     void refreshCompareButtons();
     void showViewMenu();
+    void showPresetMenu();
+    void askPresetName();
+    void refreshPresetButton();
     void setChoice(const char* parameterID, int index);
     void setToggle(const char* parameterID, bool on);
     void afterHistoryMove();
@@ -79,6 +82,7 @@ private:
     juce::TextButton phaseButton;
     juce::ComboBox modeBox;
     juce::ComboBox qualityBox;
+    juce::TextButton presetButton;
     juce::TextButton compareButton;
     juce::TextButton compareCopyButton;
     juce::Slider gainScaleSlider;

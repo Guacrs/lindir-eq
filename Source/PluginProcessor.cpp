@@ -224,6 +224,47 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
         editor->applySavedSize();
 }
 
+namespace
+{
+const juce::Identifier presetNameProperty { "presetName" };
+}
+
+bool LindirEQAudioProcessor::loadPreset(const juce::String& name)
+{
+    const auto snapshot = presets.load(name);
+
+    if (! snapshot.isValid())
+        return false;
+
+    history.commitNow();
+    StateSnapshot::apply(state.apvts, snapshot);
+    history.commitNow();
+    state.apvts.state.setProperty(presetNameProperty, name.trim(), nullptr);
+    return true;
+}
+
+bool LindirEQAudioProcessor::savePreset(const juce::String& name)
+{
+    if (! presets.save(name, StateSnapshot::capture(state.apvts)))
+        return false;
+
+    state.apvts.state.setProperty(presetNameProperty, name.trim(), nullptr);
+    return true;
+}
+
+void LindirEQAudioProcessor::loadDefaultState()
+{
+    history.commitNow();
+    StateSnapshot::apply(state.apvts, juce::ValueTree(StateSnapshot::type));
+    history.commitNow();
+    state.apvts.state.removeProperty(presetNameProperty, nullptr);
+}
+
+juce::String LindirEQAudioProcessor::getPresetName() const
+{
+    return state.apvts.state.getProperty(presetNameProperty).toString();
+}
+
 juce::AudioProcessorParameter* LindirEQAudioProcessor::getBypassParameter() const
 {
     return state.apvts.getParameter(ParameterIDs::bypass);
