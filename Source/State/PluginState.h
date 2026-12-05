@@ -56,6 +56,7 @@ private:
         std::atomic<float>* attack = nullptr;
         std::atomic<float>* release = nullptr;
         std::atomic<float>* trigger = nullptr;
+        std::atomic<float>* spectral = nullptr;
     };
 
     std::atomic<float>* outputGainDb = nullptr;

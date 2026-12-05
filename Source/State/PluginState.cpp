@@ -39,6 +39,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
         bands[index].attack = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::attack));
         bands[index].release = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::release));
         bands[index].trigger = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::trigger));
+        bands[index].spectral = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::spectral));
     }
 }
 
@@ -299,6 +300,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         qRange,
         1.0f));
 
+    // Spectral mode per band. Appended last so the earlier order is unchanged.
+    for (int index = 0; index < maxBands; ++index)
+        parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::spectral), 1 },
+            "Band " + juce::String(index + 1) + " Spectral",
+            false));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -358,6 +366,9 @@ BandTarget PluginState::bandTarget(int index) const noexcept
 
     if (band.trigger != nullptr)
         target.dynamic.external = juce::roundToInt(band.trigger->load()) >= 1;
+
+    if (band.spectral != nullptr)
+        target.dynamic.spectral = band.spectral->load() >= 0.5f;
 
     return target;
 }
@@ -509,7 +520,8 @@ void PluginState::replaceState(const juce::ValueTree& state)
         ParameterIDs::range,
         ParameterIDs::attack,
         ParameterIDs::release,
-        ParameterIDs::trigger
+        ParameterIDs::trigger,
+        ParameterIDs::spectral
     };
 
     for (int index = 0; index < maxBands; ++index)

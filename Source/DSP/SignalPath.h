@@ -8,6 +8,7 @@
 #include "LinearPhase.h"
 #include "NaturalPhase.h"
 #include "OutputGain.h"
+#include "SpectralDynamics.h"
 
 #include <cmath>
 
@@ -30,6 +31,10 @@ public:
         phaseCoefficient = static_cast<float>(1.0 - std::exp(-1.0 / (0.01 * rate)));
         phase = phaseTarget;
         blockCapacity = renderChunkSamples(samplesPerBlock);
+        // The spectral detector listens to the EQ input, so each slice keeps
+        // a copy of it. Sized here so the audio thread never allocates.
+        detectorCopy.setSize(2, std::max(1, blockCapacity > 0 ? blockCapacity : samplesPerBlock), false, true, false);
+        spectral.prepare(rate, samplesPerBlock);
         // Natural Phase must not be handed Linear Phase: that mode's latency
         // belongs to the FIR, and the all-pass delay line is only a few samples.
         const ProcessingMode shaped = initialMode == ProcessingMode::linearPhase ? ProcessingMode::zeroLatency : initialMode;
@@ -46,11 +51,13 @@ public:
         phase = phaseTarget;
         natural.reset();
         linear.reset();
+        spectral.reset();
     }
 
     void setBandTarget(int index, const BandTarget& target) noexcept
     {
         bands.setTarget(index, target);
+        spectral.setBand(index, target);
         natural.setBandTarget(index, target);
         linear.setBandTarget(index, target);
         autoGain.setBandTarget(index, target);
@@ -61,6 +68,7 @@ public:
     void setGainScale(float scale) noexcept
     {
         bands.setGainScale(scale);
+        spectral.setGainScale(scale);
         natural.setGainScale(scale);
         linear.setGainScale(scale);
         autoGain.setGainScale(scale);
@@ -81,11 +89,15 @@ public:
 
     int latencySamples() const noexcept
     {
-        if (mode == ProcessingMode::linearPhase)
-            return linear.latencySamples();
+        const int spectralDelay = spectral.latencySamples();
 
-        return natural.latencySamples();
+        if (mode == ProcessingMode::linearPhase)
+            return linear.latencySamples() + spectralDelay;
+
+        return natural.latencySamples() + spectralDelay;
     }
+
+    bool spectralActive() const noexcept { return spectral.isActive(); }
 
     void setPhaseInvert(bool inverted) noexcept { phaseTarget = inverted ? -1.0f : 1.0f; }
 
@@ -101,7 +113,11 @@ public:
 
     float autoGainDecibels() const noexcept { return autoGain.targetDecibels(); }
 
-    float dynamicGainDb(int index) const noexcept { return bands.dynamicGainDb(index); }
+    float dynamicGainDb(int index) const noexcept
+    {
+        const float spectralDb = spectral.bandGainDb(index);
+        return std::abs(spectralDb) > 1.0e-6f ? spectralDb : bands.dynamicGainDb(index);
+    }
 
     void silenceDynamicMeter() noexcept { bands.silenceDynamicMeter(); }
 
@@ -120,6 +136,8 @@ public:
 
             if (mode != ProcessingMode::linearPhase)
                 natural.processBypassed(slice);
+
+            spectral.processBypassed(slice);
         };
 
         if (blockCapacity <= 0 || total <= blockCapacity)
@@ -185,6 +203,16 @@ public:
 private:
     void processSlice(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain) noexcept
     {
+        const bool spectralOn = spectral.isActive();
+        const int samples = buffer.getNumSamples();
+        const int copyChannels = std::min(buffer.getNumChannels(), detectorCopy.getNumChannels());
+        juce::AudioBuffer<float> detector(detectorCopy.getArrayOfWritePointers(), copyChannels,
+                                          std::min(samples, detectorCopy.getNumSamples()));
+
+        if (spectralOn && detectorCopy.getNumSamples() >= samples)
+            for (int channel = 0; channel < copyChannels; ++channel)
+                detector.copyFrom(channel, 0, buffer, channel, 0, samples);
+
         linear.captureInput(buffer);
         linear.clockBypass(buffer);
         natural.clockBypassDelay(buffer);
@@ -195,6 +223,7 @@ private:
             linear.setDynamicGain(index, bands.dynamicGainDb(index));
 
         linear.apply(buffer);
+        spectral.process(buffer, detector, sidechain);
 
         if (std::abs(phase - phaseTarget) > 1.0e-6f)
         {
@@ -219,6 +248,8 @@ private:
     LinearPhaseStage linear;
     AutoGain autoGain;
     OutputGain gain;
+    SpectralDynamics spectral;
+    juce::AudioBuffer<float> detectorCopy;
     ProcessingMode mode = ProcessingMode::zeroLatency;
     LinearQuality quality = linearQualityDefault;
     int blockCapacity = 0;

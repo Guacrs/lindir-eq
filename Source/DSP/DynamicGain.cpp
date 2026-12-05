@@ -69,7 +69,8 @@ void DynamicGain::setBand(int index, const DynamicTarget& target) noexcept
         return;
 
     auto& band = bands[index];
-    band.enabled = target.enabled;
+    // A spectral band's dynamics live in the spectral stage, not here.
+    band.enabled = target.enabled && ! target.spectral;
     band.external = target.external;
     band.thresholdDb = std::max(dynamicThresholdMinDb, std::min(dynamicThresholdMaxDb, target.thresholdDb));
     band.rangeDb = std::max(dynamicRangeMinDb, std::min(dynamicRangeMaxDb, target.rangeDb));

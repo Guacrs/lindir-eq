@@ -93,6 +93,8 @@ struct DynamicTarget
     float rangeDb = dynamicRangeDefaultDb;
     float attackMs = dynamicAttackDefaultMs;
     float releaseMs = dynamicReleaseDefaultMs;
+    // Per-bin dynamics in the spectral stage instead of the band's own gain.
+    bool spectral = false;
 };
 
 inline bool dynamicShape(EqType type) noexcept

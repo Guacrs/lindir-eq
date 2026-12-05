@@ -87,6 +87,10 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     dynamicButton.setButtonText("Dynamic");
     dynamicButton.setColour(juce::TextButton::buttonOnColourId, palette::copper);
     addAndMakeVisible(dynamicButton);
+    spectralButton.setClickingTogglesState(true);
+    spectralButton.setButtonText("Spectral");
+    spectralButton.setColour(juce::TextButton::buttonOnColourId, palette::copper);
+    addAndMakeVisible(spectralButton);
     addAndMakeVisible(typeBox);
     addAndMakeVisible(slopeBox);
     addAndMakeVisible(placementBox);
@@ -135,6 +139,7 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     attackSlider.setTooltip(hints::bandAttack);
     releaseSlider.setTooltip(hints::bandRelease);
     dynamicButton.setTooltip(hints::bandDynamic);
+    spectralButton.setTooltip(hints::bandSpectral);
     bypassButton.setTooltip(hints::bandBypass);
     soloButton.setTooltip(hints::bandSolo);
     deleteButton.setTooltip(hints::bandDelete);
@@ -154,6 +159,7 @@ void BandPanel::clearAttachments()
     attackAttachment.reset();
     releaseAttachment.reset();
     dynamicAttachment.reset();
+    spectralAttachment.reset();
     soloAttachment.reset();
     typeBox.clear();
     slopeBox.clear();
@@ -200,6 +206,8 @@ void BandPanel::bind(int index)
         apvts, ParameterIDs::bandId(index, ParameterIDs::release), releaseSlider);
     dynamicAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::dynamics), dynamicButton);
+    spectralAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::spectral), spectralButton);
     soloAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::solo), soloButton);
 
@@ -334,6 +342,9 @@ void BandPanel::refreshFromParameters()
     dynamicButton.setAlpha(buttonAlpha);
     dynamicButton.setEnabled(shaped);
     dynamicButton.setColour(juce::TextButton::buttonOnColourId, accent);
+    spectralButton.setAlpha(knobAlpha);
+    spectralButton.setEnabled(shaped);
+    spectralButton.setColour(juce::TextButton::buttonOnColourId, accent);
     triggerBox.setAlpha(knobAlpha);
     triggerBox.setEnabled(shaped);
     triggerLabel.setAlpha(knobAlpha);
@@ -420,7 +431,10 @@ void BandPanel::resized()
     dynamicRow.removeFromRight(2);
     triggerLabel.setBounds(dynamicRow.removeFromRight(52));
     dynamicRow.removeFromRight(6);
-    dynamicButton.setBounds(dynamicRow.reduced(0, 1));
+    const int dynamicWidth = (dynamicRow.getWidth() - 4) / 2;
+    dynamicButton.setBounds(dynamicRow.removeFromLeft(dynamicWidth).reduced(0, 1));
+    dynamicRow.removeFromLeft(4);
+    spectralButton.setBounds(dynamicRow.reduced(0, 1));
     dynamicsBlock.removeFromTop(2);
 
     auto dynamicCaptions = dynamicsBlock.removeFromTop(14);

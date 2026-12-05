@@ -30,6 +30,7 @@ inline constexpr const char* bandFrequency = "Centre or corner frequency";
 inline constexpr const char* bandGain = "Boost or cut";
 inline constexpr const char* bandQ = "Width. Higher is narrower";
 inline constexpr const char* bandDynamic = "Dynamic gain: the band moves by up to the range when its region crosses the threshold";
+inline constexpr const char* bandSpectral = "Spectral: dynamic gain acts only on the parts of the band's region that cross the threshold, not the whole band. Adds about 21 ms of latency while any band uses it";
 inline constexpr const char* bandThreshold = "Level at which dynamic gain starts to act";
 inline constexpr const char* bandRange = "How far dynamic gain can move the band. Negative cuts, positive boosts";
 inline constexpr const char* bandAttack = "How fast dynamic gain responds";
