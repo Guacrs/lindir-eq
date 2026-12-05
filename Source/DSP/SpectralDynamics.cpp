@@ -160,7 +160,7 @@ void SpectralDynamics::refreshActive() noexcept
     for (const auto& band : bands)
         any = any || band.spectral;
 
-    active = any && prepared;
+    active = (any || forced) && prepared;
 }
 
 void SpectralDynamics::rebuildWeights(Band& band) noexcept

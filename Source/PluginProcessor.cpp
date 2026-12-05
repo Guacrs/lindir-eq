@@ -81,6 +81,10 @@ void LindirEQAudioProcessor::publishPicture()
 
 void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    // One SignalPath per channel group of the current layout. First, so the
+    // settings below reach every group.
+    signalPath.configure(getBusesLayout().getMainOutputChannelSet());
+
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), true);
@@ -105,9 +109,8 @@ bool LindirEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
     if (layouts.getMainInputChannelSet() != layouts.getMainOutputChannelSet())
         return false;
 
-    const auto& output = layouts.getMainOutputChannelSet();
-
-    if (output != juce::AudioChannelSet::mono() && output != juce::AudioChannelSet::stereo())
+    // Mono, stereo, and surround up to 7.1.4, named or discrete.
+    if (! isSupportedMainLayout(layouts.getMainOutputChannelSet()))
         return false;
 
     if (layouts.inputBuses.size() <= 1)

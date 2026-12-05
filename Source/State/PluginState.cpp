@@ -3,6 +3,8 @@
 
 #include "PluginState.h"
 
+#include "DSP/ChannelGroups.h"
+
 namespace lindir
 {
 
@@ -41,6 +43,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
         bands[index].release = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::release));
         bands[index].trigger = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::trigger));
         bands[index].spectral = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::spectral));
+        bands[index].channels = apvts.getRawParameterValue(ParameterIDs::bandId(index, ParameterIDs::channels));
     }
 }
 
@@ -308,7 +311,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             "Band " + juce::String(index + 1) + " Spectral",
             false));
 
-    // Character after the EQ. Appended last; Clean by default, which is the
+    // Character after the EQ. Appended after spectral; Clean by default, which is the
     // sound every earlier version had.
     juce::StringArray characterChoices;
 
@@ -320,6 +323,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         "Character",
         characterChoices,
         static_cast<int>(Character::clean)));
+
+    // Surround routing per band. Appended after the character, last; All
+    // by default, which is what every earlier version did.
+    juce::StringArray routeChoices;
+
+    for (int index = 0; index < channelRouteCount; ++index)
+        routeChoices.add(channelRouteNames[index]);
+
+    for (int index = 0; index < maxBands; ++index)
+        parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParameterIDs::bandId(index, ParameterIDs::channels), 1 },
+            "Band " + juce::String(index + 1) + " Channels",
+            routeChoices,
+            static_cast<int>(ChannelRoute::all)));
 
     return { parameters.begin(), parameters.end() };
 }
@@ -383,6 +400,9 @@ BandTarget PluginState::bandTarget(int index) const noexcept
 
     if (band.spectral != nullptr)
         target.dynamic.spectral = band.spectral->load() >= 0.5f;
+
+    if (band.channels != nullptr)
+        target.channelRoute = juce::jlimit(0, channelRouteCount - 1, juce::roundToInt(band.channels->load()));
 
     return target;
 }
@@ -555,7 +575,8 @@ void PluginState::replaceState(const juce::ValueTree& state)
         ParameterIDs::attack,
         ParameterIDs::release,
         ParameterIDs::trigger,
-        ParameterIDs::spectral
+        ParameterIDs::spectral,
+        ParameterIDs::channels
     };
 
     for (int index = 0; index < maxBands; ++index)
