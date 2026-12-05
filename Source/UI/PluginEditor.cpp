@@ -309,6 +309,15 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     matchButton.onClick = [this] { showMatch(! isMatchShowing()); };
     content->addAndMakeVisible(matchButton);
 
+    for (int index = 0; index < characterCount; ++index)
+        characterBox.addItem(characterNames[index], index + 1);
+
+    characterBox.setJustificationType(juce::Justification::centred);
+    characterBox.setTooltip(hints::character);
+    content->addAndMakeVisible(characterBox);
+    characterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        processor.getState().apvts, ParameterIDs::character, characterBox);
+
     presetButton.setTooltip(hints::presets);
     presetButton.onClick = [this] { showPresetMenu(); };
     content->addAndMakeVisible(presetButton);
@@ -970,7 +979,9 @@ void PluginEditor::layoutContent(int width, int height)
 
     auto meterColumn = bounds.removeFromRight(112).reduced(4, 4);
     matchButton.setBounds(meterColumn.removeFromTop(28).reduced(4, 1));
-    meterColumn.removeFromTop(2);
+    meterColumn.removeFromTop(4);
+    characterBox.setBounds(meterColumn.removeFromTop(26).reduced(4, 0));
+    meterColumn.removeFromTop(4);
     meter.setBounds(meterColumn);
     display.setBounds(bounds.reduced(6, 4));
 

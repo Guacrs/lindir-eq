@@ -54,6 +54,8 @@ inline constexpr const char* linearQuality = "linearQuality";
 inline constexpr const char* activeFrequency = "activeFreq";
 inline constexpr const char* activeGain = "activeGain";
 inline constexpr const char* activeQ = "activeQ";
+// Clean, Gentle, or Warm after the EQ.
+inline constexpr const char* character = "character";
 
 inline juce::String bandId(int index, const char* field)
 {

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "ParameterIDs.h"
+#include "DSP/CharacterStage.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -32,6 +33,7 @@ public:
     bool isSidechainTraceEnabled() const noexcept;
     ProcessingMode getProcessingMode() const noexcept;
     LinearQuality getLinearQuality() const noexcept;
+    Character getCharacter() const noexcept;
     BandTarget bandTarget(int index) const noexcept;
 
     juce::ValueTree copyState();
@@ -72,6 +74,7 @@ private:
     std::atomic<float>* fullScreen = nullptr;
     std::atomic<float>* processingMode = nullptr;
     std::atomic<float>* linearQuality = nullptr;
+    std::atomic<float>* character = nullptr;
     BandParameters bands[maxBands] {};
 };
 

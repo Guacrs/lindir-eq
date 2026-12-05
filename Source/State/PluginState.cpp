@@ -22,6 +22,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     fullScreen = apvts.getRawParameterValue(ParameterIDs::fullScreen);
     processingMode = apvts.getRawParameterValue(ParameterIDs::processingMode);
     linearQuality = apvts.getRawParameterValue(ParameterIDs::linearQuality);
+    character = apvts.getRawParameterValue(ParameterIDs::character);
 
     for (int index = 0; index < maxBands; ++index)
     {
@@ -307,6 +308,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
             "Band " + juce::String(index + 1) + " Spectral",
             false));
 
+    // Character after the EQ. Appended last; Clean by default, which is the
+    // sound every earlier version had.
+    juce::StringArray characterChoices;
+
+    for (int index = 0; index < characterCount; ++index)
+        characterChoices.add(characterNames[index]);
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::character, 1 },
+        "Character",
+        characterChoices,
+        static_cast<int>(Character::clean)));
+
     return { parameters.begin(), parameters.end() };
 }
 
@@ -445,6 +459,15 @@ ProcessingMode PluginState::getProcessingMode() const noexcept
     return static_cast<ProcessingMode>(index);
 }
 
+Character PluginState::getCharacter() const noexcept
+{
+    if (character == nullptr)
+        return Character::clean;
+
+    const int index = juce::roundToInt(character->load());
+    return index >= 0 && index < characterCount ? static_cast<Character>(index) : Character::clean;
+}
+
 LinearQuality PluginState::getLinearQuality() const noexcept
 {
     if (linearQuality == nullptr)
@@ -495,6 +518,17 @@ void PluginState::replaceState(const juce::ValueTree& state)
     if (! state.getChildWithProperty("id", ParameterIDs::processingMode).isValid())
     {
         if (auto* parameter = apvts.getParameter(ParameterIDs::processingMode))
+        {
+            const float fallback = parameter->getDefaultValue();
+
+            if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
+                parameter->setValueNotifyingHost(fallback);
+        }
+    }
+
+    if (! state.getChildWithProperty("id", ParameterIDs::character).isValid())
+    {
+        if (auto* parameter = apvts.getParameter(ParameterIDs::character))
         {
             const float fallback = parameter->getDefaultValue();
 

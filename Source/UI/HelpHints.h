@@ -40,6 +40,7 @@ inline constexpr const char* bandBypass = "Turn this band off without deleting i
 inline constexpr const char* bandSolo = "Listen to just this band's region";
 inline constexpr const char* bandDelete = "Delete this band";
 
+inline constexpr const char* character = "Character after the EQ. Clean adds nothing. Gentle softly rounds peaks. Warm adds low even harmonics and eases the top. Gentle and Warm add a few samples of latency";
 inline constexpr const char* match = "EQ match: make this track's tone follow a reference spectrum";
 inline constexpr const char* matchSource = "Match against the live sidechain, or against a stored snapshot";
 inline constexpr const char* matchSnapshot = "Store, save, or load a reference spectrum. Save one on the reference track and load it here";

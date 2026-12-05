@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AutoGain.h"
+#include "CharacterStage.h"
 #include "EqBank.h"
 #include "LinearPhase.h"
 #include "NaturalPhase.h"
@@ -35,6 +36,7 @@ public:
         // a copy of it. Sized here so the audio thread never allocates.
         detectorCopy.setSize(2, std::max(1, blockCapacity > 0 ? blockCapacity : samplesPerBlock), false, true, false);
         spectral.prepare(rate, samplesPerBlock);
+        character.prepare(rate, std::max(1, blockCapacity > 0 ? blockCapacity : samplesPerBlock));
         // Natural Phase must not be handed Linear Phase: that mode's latency
         // belongs to the FIR, and the all-pass delay line is only a few samples.
         const ProcessingMode shaped = initialMode == ProcessingMode::linearPhase ? ProcessingMode::zeroLatency : initialMode;
@@ -52,6 +54,7 @@ public:
         natural.reset();
         linear.reset();
         spectral.reset();
+        character.reset();
     }
 
     void setBandTarget(int index, const BandTarget& target) noexcept
@@ -89,7 +92,7 @@ public:
 
     int latencySamples() const noexcept
     {
-        const int spectralDelay = spectral.latencySamples();
+        const int spectralDelay = spectral.latencySamples() + character.latencySamples();
 
         if (mode == ProcessingMode::linearPhase)
             return linear.latencySamples() + spectralDelay;
@@ -98,6 +101,8 @@ public:
     }
 
     bool spectralActive() const noexcept { return spectral.isActive(); }
+
+    void setCharacter(Character newCharacter) noexcept { character.setCharacter(newCharacter); }
 
     void setPhaseInvert(bool inverted) noexcept { phaseTarget = inverted ? -1.0f : 1.0f; }
 
@@ -138,6 +143,7 @@ public:
                 natural.processBypassed(slice);
 
             spectral.processBypassed(slice);
+            character.processBypassed(slice);
         };
 
         if (blockCapacity <= 0 || total <= blockCapacity)
@@ -224,6 +230,7 @@ private:
 
         linear.apply(buffer);
         spectral.process(buffer, detector, sidechain);
+        character.process(buffer);
 
         if (std::abs(phase - phaseTarget) > 1.0e-6f)
         {
@@ -249,6 +256,7 @@ private:
     AutoGain autoGain;
     OutputGain gain;
     SpectralDynamics spectral;
+    CharacterStage character;
     juce::AudioBuffer<float> detectorCopy;
     ProcessingMode mode = ProcessingMode::zeroLatency;
     LinearQuality quality = linearQualityDefault;
