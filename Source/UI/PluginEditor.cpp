@@ -140,6 +140,80 @@ private:
     PluginEditor& editor;
 };
 
+namespace
+{
+double nowMs() noexcept
+{
+    return juce::Time::getMillisecondCounterHiRes();
+}
+} // namespace
+
+// A curved arrow. Undo points left, redo points right.
+class PluginEditor::HistoryButton : public juce::Button
+{
+public:
+    explicit HistoryButton(bool forwardIn)
+        : juce::Button(forwardIn ? "Redo" : "Undo"),
+          forward(forwardIn)
+    {
+    }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override
+    {
+        auto bounds = getLocalBounds().toFloat().reduced(0.5f);
+        auto fill = palette::plot;
+
+        if (down)
+            fill = fill.brighter(0.08f);
+        else if (highlighted)
+            fill = fill.brighter(0.12f);
+
+        g.setColour(fill);
+        g.fillRoundedRectangle(bounds, 6.0f);
+
+        const auto centre = bounds.getCentre();
+        const float r = juce::jmin(bounds.getWidth(), bounds.getHeight()) * 0.26f;
+        const float d = forward ? 1.0f : -1.0f;
+        const juce::Point<float> start { centre.x - d * r, centre.y + r * 0.75f };
+        const juce::Point<float> end { centre.x + d * r, centre.y - r * 0.35f };
+
+        juce::Path glyph;
+        glyph.startNewSubPath(start);
+        glyph.quadraticTo(centre.x - d * r, centre.y - r * 0.35f, end.x, end.y);
+
+        const float head = r * 0.55f;
+        glyph.startNewSubPath(end.x - d * head, end.y - head);
+        glyph.lineTo(end);
+        glyph.lineTo(end.x - d * head, end.y + head);
+
+        g.setColour(isEnabled() ? palette::ivory : palette::muted.withAlpha(0.5f));
+        g.strokePath(glyph, juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+private:
+    bool forward;
+};
+
+// Tells the history when the user touches the editor, so the edits that
+// follow count as theirs and not as host automation.
+class PluginEditor::ActivityListener : public juce::MouseListener
+{
+public:
+    explicit ActivityListener(ParameterHistory& historyIn)
+        : history(historyIn)
+    {
+    }
+
+    void mouseDown(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseDrag(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseUp(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { history.noteUserActivity(nowMs()); }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override { history.noteUserActivity(nowMs()); }
+
+private:
+    ParameterHistory& history;
+};
+
 PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     : AudioProcessorEditor(processorIn),
       processor(processorIn),
@@ -151,6 +225,19 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     setWantsKeyboardFocus(true);
     content = std::make_unique<Content>(*this);
     addAndMakeVisible(*content);
+
+    activity = std::make_unique<ActivityListener>(processor.getHistory());
+    addMouseListener(activity.get(), true);
+
+    undoButton = std::make_unique<HistoryButton>(false);
+    redoButton = std::make_unique<HistoryButton>(true);
+    undoButton->setTooltip("Undo (Cmd-Z)");
+    redoButton->setTooltip("Redo (Shift-Cmd-Z)");
+    undoButton->onClick = [this] { undo(); };
+    redoButton->onClick = [this] { redo(); };
+    content->addAndMakeVisible(*undoButton);
+    content->addAndMakeVisible(*redoButton);
+    refreshHistoryButtons();
 
     content->addAndMakeVisible(display);
     content->addAndMakeVisible(panel);
@@ -307,12 +394,16 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     setResizable(true, true);
     applyingSize = false;
     persistSize = true;
+    // Edits made while the editor was closed, and the solo fix-up above, are
+    // not steps.
+    processor.getHistory().absorbPending();
     startTimerHz(30);
 }
 
 PluginEditor::~PluginEditor()
 {
     stopTimer();
+    removeMouseListener(activity.get());
     processor.getSpectrum().setCapturing(false);
 
     for (int index = 0; index < maxBands; ++index)
@@ -419,8 +510,53 @@ void PluginEditor::parameterChanged(const juce::String& parameterID, float newVa
     panel.refreshFromParameters();
 }
 
+bool PluginEditor::undo()
+{
+    if (! processor.getHistory().undo(nowMs()))
+        return false;
+
+    afterHistoryMove();
+    return true;
+}
+
+bool PluginEditor::redo()
+{
+    if (! processor.getHistory().redo(nowMs()))
+        return false;
+
+    afterHistoryMove();
+    return true;
+}
+
+void PluginEditor::afterHistoryMove()
+{
+    // A band that undo removed cannot stay selected.
+    const int selected = display.getSelectedBand();
+
+    if (selected >= 0 && ! bandIsPlaced(processor.getState().bandTarget(selected)))
+        selectBand(firstPlacedBand());
+
+    panel.refreshFromParameters();
+    display.repaint();
+    refreshHistoryButtons();
+}
+
+void PluginEditor::refreshHistoryButtons()
+{
+    const auto& history = processor.getHistory();
+
+    if (undoButton != nullptr && undoButton->isEnabled() != history.canUndo())
+        undoButton->setEnabled(history.canUndo());
+
+    if (redoButton != nullptr && redoButton->isEnabled() != history.canRedo())
+        redoButton->setEnabled(history.canRedo());
+}
+
 void PluginEditor::timerCallback()
 {
+    processor.getHistory().poll(nowMs(), processor.isHostPlaying());
+    refreshHistoryButtons();
+
     const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
     const bool sidechainConnected = processor.isSidechainConnected();
     processor.getSpectrum().setCapturing(showAnalyzer);
@@ -455,6 +591,20 @@ void PluginEditor::timerCallback()
 
 bool PluginEditor::keyPressed(const juce::KeyPress& key)
 {
+    processor.getHistory().noteUserActivity(nowMs());
+    const auto modifiers = key.getModifiers();
+    const bool z = key.getKeyCode() == 'z' || key.getKeyCode() == 'Z';
+
+    if (z && modifiers.isCommandDown() && ! modifiers.isAltDown())
+    {
+        if (modifiers.isShiftDown())
+            redo();
+        else
+            undo();
+
+        return true;
+    }
+
     return display.keyPressed(key);
 }
 
@@ -538,6 +688,10 @@ void PluginEditor::layoutContent(int width, int height)
     fullButton.setBounds(bar.removeFromLeft(36).withSizeKeepingCentre(36, 28));
     bar.removeFromLeft(2);
     phaseButton.setBounds(bar.removeFromLeft(44).withSizeKeepingCentre(44, 28));
+    bar.removeFromLeft(6);
+    undoButton->setBounds(bar.removeFromLeft(28).withSizeKeepingCentre(28, 28));
+    bar.removeFromLeft(2);
+    redoButton->setBounds(bar.removeFromLeft(28).withSizeKeepingCentre(28, 28));
 
     bypassButton.setBounds(bar.removeFromRight(62).withSizeKeepingCentre(62, 28));
     bar.removeFromRight(3);

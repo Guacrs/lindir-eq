@@ -16,11 +16,12 @@ Shipped:
 - v0.6.0-a1 processing modes: Zero Latency (the minimum-phase path, no reported delay) and Natural Phase (one all-pass plus a short delay, latency reported to the host)
 - v0.6.0 Linear Phase, with Coarse, Even, and Fine quality. The magnitude matches the minimum-phase curve. Latency is reported to the host and updated when the mode or quality changes
 - v0.7.0-a1 optional auto gain, from the pink-weighted RMS of the static EQ curve, smoothed and placed before the output gain, plus a stereo output meter with peak hold
+- v0.7.0-a2 undo and redo of parameter edits, with arrow buttons and Cmd-Z / Shift-Cmd-Z
 
 Planned:
 
 - optional auto threshold for a dynamic band
-- the rest of v0.7.0: undo and redo, A/B compare, MIDI learn including control of the active band, help hints, smoothed parameter interpolation, and preset save and load
+- the rest of v0.7.0: A/B compare, MIDI learn including control of the active band, help hints, smoothed parameter interpolation, and preset save and load
 - v0.8.0 spectral dynamics, EQ match against the external sidechain or a saved reference spectrum, and collision detection with the sidechain
 - v0.9.0 character modes with gentle and warm saturation, drawing a curve that is fit with bands, a list of other Lindir instances in the session through shared memory, and multichannel layouts up to 7.1.4
 
