@@ -6,6 +6,7 @@
 #include "GraphGeometry.h"
 #include "PluginProcessor.h"
 
+#include <array>
 #include <functional>
 
 namespace lindir
@@ -33,6 +34,15 @@ public:
     void setGroupPlacement(int placementIndex);
 
     std::function<void(int)> onSelectionChanged;
+
+    // Collision shading: where this track (after the EQ, or before it when
+    // only pre is shown) and the sidechain are both loud. Kept in the
+    // session tree as showCollisions, on by default. Only drawn while the
+    // sidechain trace is.
+    static inline const juce::Identifier collisionProperty { "showCollisions" };
+    bool collisionsEnabled() const;
+    bool collisionsShowing() const noexcept { return collisionsLive; }
+    float collisionAt(int bin) const noexcept;
 
     bool keyPressed(const juce::KeyPress&) override;
 
@@ -66,6 +76,8 @@ private:
     void paintNode(juce::Graphics& g, int index, bool selected) const;
     void paintRangeHandle(juce::Graphics& g, int index) const;
     void paintPiano(juce::Graphics& g, const GraphMap& map) const;
+    void paintCollisions(juce::Graphics& g, const GraphMap& map) const;
+    void updateCollisions();
     int pianoNoteAt(const GraphMap& map, float x, float y) const;
     bool closeToSpectrum(const GraphMap& map, float x, float y, const float*& trace) const;
     void showValueEditor(int index);
@@ -79,6 +91,9 @@ private:
     const float* postDecibels = nullptr;
     const float* sidechainDecibels = nullptr;
     bool showSidechainTrace = false;
+    bool collisionsLive = false;
+    std::array<float, SpectrumTap::displayBins> collisionNow {};
+    std::array<float, SpectrumTap::displayBins> collisionShown {};
     AnalyzerMode analyzerMode = AnalyzerMode::both;
     double spectrumRate = 48000.0;
 

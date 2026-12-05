@@ -787,6 +787,10 @@ void PluginEditor::showViewMenu()
     menu.addItem("Small", [this] { setBaseSize(smallWidth, smallHeight); });
     menu.addItem("Medium", [this] { setBaseSize(editorWidth, editorHeight); });
     menu.addItem("Large", [this] { setBaseSize(largeWidth, largeHeight); });
+    const bool collisions = static_cast<bool>(processor.getState().apvts.state.getProperty(EqDisplay::collisionProperty, true));
+    menu.addItem("Show collisions", true, collisions, [this, collisions] {
+        processor.getState().apvts.state.setProperty(EqDisplay::collisionProperty, ! collisions, nullptr);
+    });
     const bool showHints = hintsEnabled();
     menu.addItem("Help hints", true, showHints, [this, showHints] { setHintsEnabled(! showHints); });
     const bool full = processor.getState().isFullScreen();

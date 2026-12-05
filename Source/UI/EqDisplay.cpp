@@ -3,6 +3,7 @@
 
 #include "EqDisplay.h"
 
+#include "Collision.h"
 #include "HelpHints.h"
 
 #include "BandClipboard.h"
@@ -160,6 +161,80 @@ void EqDisplay::setSpectrum(const float* newPre,
     postDecibels = newPost;
     analyzerMode = mode;
     spectrumRate = sampleRate > 1000.0 ? sampleRate : 48000.0;
+    updateCollisions();
+}
+
+bool EqDisplay::collisionsEnabled() const
+{
+    return static_cast<bool>(processor.getState().apvts.state.getProperty(collisionProperty, true));
+}
+
+float EqDisplay::collisionAt(int bin) const noexcept
+{
+    if (bin < 0 || bin >= SpectrumTap::displayBins)
+        return 0.0f;
+
+    return collisionShown[static_cast<size_t>(bin)];
+}
+
+void EqDisplay::updateCollisions()
+{
+    const float* mine = analyzerMode == AnalyzerMode::pre ? preDecibels : postDecibels;
+    collisionsLive = showSidechainTrace && collisionsEnabled() && analyzerMode != AnalyzerMode::off
+                  && mine != nullptr && sidechainDecibels != nullptr;
+
+    if (! collisionsLive)
+    {
+        collisionShown.fill(0.0f);
+        return;
+    }
+
+    collision::strength(mine, sidechainDecibels, SpectrumTap::displayBins, collisionNow.data());
+
+    // Rise quickly, fall slowly, so a hit stays visible long enough to read.
+    for (size_t i = 0; i < collisionShown.size(); ++i)
+    {
+        const float target = collisionNow[i];
+        const float coefficient = target > collisionShown[i] ? 0.5f : 0.08f;
+        collisionShown[i] += (target - collisionShown[i]) * coefficient;
+    }
+}
+
+void EqDisplay::paintCollisions(juce::Graphics& g, const GraphMap& map) const
+{
+    if (! collisionsLive)
+        return;
+
+    const float* mine = analyzerMode == AnalyzerMode::pre ? preDecibels : postDecibels;
+    const double step = 1.0 / static_cast<double>(SpectrumTap::displayBins - 1);
+    auto hzAt = [] (double norm) { return static_cast<float>(10.0 * std::pow(30000.0 / 10.0, norm)); };
+    auto yFor = [&map] (float db) {
+        const float normalised = std::max(0.0f, std::min(1.0f, (db - (-90.0f)) / 90.0f));
+        return map.bottom - normalised * map.height();
+    };
+
+    for (int index = 0; index < SpectrumTap::displayBins; ++index)
+    {
+        const float amount = collisionShown[static_cast<size_t>(index)];
+
+        if (amount < 0.05f)
+            continue;
+
+        const double norm = static_cast<double>(index) * step;
+
+        if (static_cast<double>(hzAt(norm)) > spectrumRate * 0.49)
+            break;
+
+        const float left = map.xForHz(hzAt(std::max(0.0, norm - 0.5 * step)));
+        const float right = map.xForHz(hzAt(std::min(1.0, norm + 0.5 * step)));
+        // Up to the quieter of the two traces: the region both occupy.
+        const float top = std::max(yFor(mine[index]), yFor(sidechainDecibels[index]));
+        g.setColour(palette::danger.withAlpha(0.42f * amount));
+        g.fillRect(juce::Rectangle<float>(left, top, std::max(1.0f, right - left), map.bottom - top));
+        // A strip along the floor makes the hits easy to scan.
+        g.setColour(palette::danger.withAlpha(0.9f * amount));
+        g.fillRect(juce::Rectangle<float>(left, map.bottom - 4.0f, std::max(1.0f, right - left), 4.0f));
+    }
 }
 
 juce::Rectangle<float> EqDisplay::getPlotBounds() const
@@ -531,6 +606,8 @@ void EqDisplay::paint(juce::Graphics& g)
 
     if (drawPost)
         strokeSpectrum(postDecibels, palette::copper, 0.22f, 0.85f);
+
+    paintCollisions(g, map);
 
     for (int index = 0; index < maxBands; ++index)
     {

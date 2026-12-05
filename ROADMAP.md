@@ -23,11 +23,11 @@ Shipped:
 - v0.7.0 hover help hints with a View-menu switch, and click-free type, slope, and placement changes
 - v0.8.0-a1 spectral dynamics per band: per-bin detection and gain inside the band's region, with latency only while in use
 - v0.8.0-a2 EQ match against the sidechain or a stored or saved reference spectrum, fitted as editable bands with an amount control
+- v0.8.0 collision shading where this track and the sidechain are both loud
 
 Planned:
 
 - optional auto threshold for a dynamic band
-- v0.8.0 collision detection with the sidechain
 - v0.9.0 character modes with gentle and warm saturation, drawing a curve that is fit with bands, a list of other Lindir instances in the session through shared memory, and multichannel layouts up to 7.1.4
 
 Audio Unit only. No other plug-in formats, and no extra control surfaces.

@@ -10,8 +10,8 @@ namespace lindir::hints
 inline constexpr const char* mode = "Processing mode. Zero Latency adds no delay. Natural Phase and Linear Phase report their delay to the host";
 inline constexpr const char* quality = "Linear Phase quality. Finer is a longer filter and more latency";
 inline constexpr const char* analyzer = "Spectrum analyzer: off, before the EQ, after it, or both";
-inline constexpr const char* sidechain = "Show the sidechain spectrum when a sidechain input is connected";
-inline constexpr const char* view = "Plot range, note snap, help hints, window scale and size";
+inline constexpr const char* sidechain = "Show the sidechain spectrum when a sidechain input is connected. Red shading marks where it and this track are both loud";
+inline constexpr const char* view = "Plot range, note snap, collisions, help hints, window scale and size";
 inline constexpr const char* invert = "Flip the polarity of the output";
 inline constexpr const char* undo = "Undo (Cmd-Z)";
 inline constexpr const char* redo = "Redo (Shift-Cmd-Z)";
