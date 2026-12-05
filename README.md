@@ -31,7 +31,7 @@ The filter math follows Robert Bristow-Johnson's Audio EQ Cookbook, Vadim Zavali
 
 ## Build
 
-Needs a Mac with Xcode, CMake 3.22 or newer, and Ninja. The Audio Unit target is macOS-only. CI uses the `macos-15` runner and Xcode 16.4. JUCE 7 still calls `CGWindowListCreateImage`, which the macOS 26 SDK marks unavailable, so a newer default Xcode has to be pointed at the 16.4 toolchain first:
+Needs a Mac with Xcode, CMake 3.22 or newer, and Ninja. The Audio Unit target is macOS-only. CI uses the `macos-15` runner and Xcode 16.4. A pull request builds one architecture and runs the unit tests and `auval`. A push to `main` or a version tag builds the universal binary, then renders the previews and the editor screenshot. JUCE 7 still calls `CGWindowListCreateImage`, which the macOS 26 SDK marks unavailable, so a newer default Xcode has to be pointed at the 16.4 toolchain first:
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
@@ -98,7 +98,7 @@ The folder contains `source.wav`, one WAV and one PNG per preset, `presets.json`
 
 ## Licence
 
-Lindir EQ is free software licensed under the GNU General Public License version 3, or any later version. See [LICENSE](LICENSE).
+The repository is public. Lindir EQ is free software licensed under the GNU General Public License version 3, or any later version, for personal use. See [LICENSE](LICENSE).
 
 It is built with [JUCE](https://juce.com) 7.0.14-security, Copyright Raw Material Software Limited. JUCE 7 is dual-licensed under the [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html) and a commercial licence. This project uses JUCE under the GPL for personal use. The GPL build shows the JUCE splash screen; that splash is part of the GPL terms and is left enabled (`JUCE_DISPLAY_SPLASH_SCREEN=1`). JUCE’s own licence and third-party notices live in the JUCE tree at tag `7.0.14-security`: <https://github.com/juce-framework/JUCE/blob/7.0.14-security/LICENSE.md>.
 

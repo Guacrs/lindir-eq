@@ -7,6 +7,7 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A new push to the same branch or pull request cancels the run it replaces.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -47,13 +48,20 @@ jobs:
           cmake --version
           brew list ninja >/dev/null 2>&1 || brew install ninja
 
-      - name: Configure universal build
+      - name: Configure build
         run: |
           set -euo pipefail
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0"
+          # Pull requests build the runner's own architecture. Pushes to main
+          # and version tags build the universal binary.
+          CMAKE_ARGS=(
+            -S . -B build -G Ninja
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          )
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            CMAKE_ARGS+=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64")
+          fi
+          cmake "${CMAKE_ARGS[@]}"
 
       - name: Build
         run: cmake --build build --parallel
@@ -61,7 +69,7 @@ jobs:
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure --timeout 120
 
-      - name: Verify universal binary, sign, install, and auval
+      - name: Sign, install, and auval
         run: |
           set -euo pipefail
 
@@ -84,8 +92,12 @@ jobs:
           echo "Bundle: ${COMPONENT}"
           lipo -info "${BINARY}"
           ARCHS=$(lipo -archs "${BINARY}")
-          echo "${ARCHS}" | grep -qw arm64
-          echo "${ARCHS}" | grep -qw x86_64
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            echo "${ARCHS}" | grep -Eq '(^| )arm64( |$)|(^| )x86_64( |$)'
+          else
+            echo "${ARCHS}" | grep -qw arm64
+            echo "${ARCHS}" | grep -qw x86_64
+          fi
 
           echo "Info.plist AudioComponents:"
           plutil -p "${COMPONENT}/Contents/Info.plist"
@@ -109,6 +121,7 @@ jobs:
           find dist -maxdepth 2 -print
 
       - name: Render audio previews
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
 
@@ -135,6 +148,7 @@ jobs:
           fi
 
       - name: Render editor screenshot
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
 
@@ -162,6 +176,7 @@ jobs:
           unzip -l dist/LindirEQ-audio-previews.zip
 
       - name: Upload Audio Unit
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: LindirEQ-AU
@@ -170,6 +185,7 @@ jobs:
           retention-days: 90
 
       - name: Upload audio previews
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: LindirEQ-audio-previews
@@ -178,6 +194,7 @@ jobs:
           retention-days: 90
 
       - name: Upload editor screenshot
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: LindirEQ-editor
