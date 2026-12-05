@@ -4,6 +4,7 @@
 #include "DSP/ResponseCurve.h"
 #include "PluginProcessor.h"
 #include "UI/BandEdit.h"
+#include "UI/DynamicDisplay.h"
 #include "UI/GraphGeometry.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -275,4 +276,76 @@ TEST_CASE("Solo audition is a band-pass around the band")
     REQUIRE(std::abs(atBand - drawn) < 0.45f);
     REQUIRE(std::abs(away - drawnAway) < 1.0f);
     REQUIRE(lindir::firstSoloBand(bands, lindir::maxBands) == 2);
+}
+
+TEST_CASE("Range handle maps a drag back onto the range parameter")
+{
+    lindir::GraphMap map;
+    map.left = 40.0f;
+    map.right = 1000.0f;
+    map.top = 20.0f;
+    map.bottom = 500.0f;
+    map.visibleRangeDb = 30.0f;
+
+    lindir::BandTarget band;
+    band.enabled = true;
+    band.type = lindir::EqType::bell;
+    band.frequencyHz = 1000.0f;
+    band.gainDb = 2.0f;
+    band.dynamic.enabled = true;
+    band.dynamic.rangeDb = 8.0f;
+
+    REQUIRE(std::abs(lindir::dynamicLimitDb(2.0f, 8.0f, 1.0f) - 10.0f) < 0.001f);
+    REQUIRE(std::abs(lindir::dynamicLimitDb(4.0f, 6.0f, 2.0f) - 20.0f) < 0.001f);
+    REQUIRE(std::abs(lindir::dynamicLimitDb(20.0f, 30.0f, 1.0f) - 50.0f) < 0.001f);
+    REQUIRE(lindir::dynamicDisplayActive(band));
+
+    const auto handle = lindir::rangeHandleFor(map, band, 1.0f);
+    REQUIRE(handle.present);
+    REQUIRE(std::abs(handle.x - map.xForHz(1000.0f)) < 0.05f);
+    REQUIRE(std::abs(handle.y - map.yForDb(10.0f)) < 0.05f);
+    REQUIRE(std::abs(lindir::rangeDbFromPointer(2.0f, map.dbForY(handle.y), 1.0f) - 8.0f) < 0.05f);
+
+    lindir::NodeMarker markers[2];
+    markers[0] = { 2, handle.x, handle.y, true };
+    markers[1] = { 5, handle.x + 40.0f, handle.y, true };
+    REQUIRE(lindir::hitTestNode(markers, 2, handle.x, handle.y, 8.0f) == 2);
+    REQUIRE(lindir::hitTestNode(markers, 2, handle.x + 30.0f, handle.y, 8.0f) == -1);
+
+    band.dynamic.rangeDb = 0.0f;
+    const auto parked = lindir::rangeHandleFor(map, band, 1.0f);
+    REQUIRE(parked.present);
+    REQUIRE(std::abs(parked.y - (map.yForDb(2.0f) - lindir::rangeHandleClearance)) < 0.05f);
+
+    band.dynamic.rangeDb = -6.0f;
+    const auto cut = lindir::rangeHandleFor(map, band, 1.0f);
+    REQUIRE(cut.present);
+    REQUIRE(cut.y > map.yForDb(2.0f));
+    REQUIRE(std::abs(lindir::rangeDbFromPointer(2.0f, map.dbForY(cut.y), 1.0f) - (-6.0f)) < 0.05f);
+
+    band.type = lindir::EqType::notch;
+    REQUIRE_FALSE(lindir::rangeHandleFor(map, band, 1.0f).present);
+    band.type = lindir::EqType::bell;
+    band.dynamic.enabled = false;
+    REQUIRE_FALSE(lindir::dynamicDisplayActive(band));
+    REQUIRE_FALSE(lindir::rangeHandleFor(map, band, 1.0f).present);
+
+    REQUIRE(std::abs(lindir::rangeDbFromDrag(4.0f, 0.0f, 6.0f, 1.0f) - 10.0f) < 0.001f);
+    REQUIRE(std::abs(lindir::rangeDbFromDrag(4.0f, 0.0f, 6.0f, 2.0f) - 7.0f) < 0.001f);
+    REQUIRE(std::abs(lindir::rangeDbFromDrag(-4.0f, 1.0f, -9.0f, 1.0f) - (-14.0f)) < 0.001f);
+    REQUIRE(std::abs(lindir::rangeDbFromDrag(20.0f, 0.0f, 20.0f, 1.0f) - 30.0f) < 0.001f);
+    REQUIRE(std::abs(lindir::rangeDbFromDrag(-20.0f, 0.0f, -20.0f, 1.0f) - (-30.0f)) < 0.001f);
+    REQUIRE(std::abs(lindir::rangeDbFromDrag(6.0f, 0.0f, 12.0f, 0.01f) - 6.0f) < 0.001f);
+
+    lindir::LindirEQAudioProcessor processor;
+    setBand(processor, 0, true, lindir::EqType::bell, 1000.0f, 2.0f, 1.0f, 12);
+    lindir::setBandDynamics(processor.getState(), 0, true, -24.0f, 0.0f, 10.0f, 100.0f);
+    *parameter<juce::AudioParameterFloat>(processor, lindir::ParameterIDs::bandId(0, lindir::ParameterIDs::range))
+        = lindir::rangeDbFromDrag(0.0f, 0.0f, 7.5f, 1.0f);
+    REQUIRE(std::abs(processor.getState().bandTarget(0).dynamic.rangeDb - 7.5f) < 0.05f);
+
+    *parameter<juce::AudioParameterFloat>(processor, lindir::ParameterIDs::gainScale) = 200.0f;
+    const float scaled = lindir::rangeDbFromDrag(1.0f, 0.0f, 10.0f, processor.getState().getGainScale());
+    *parameter<juce::AudioParameterFloat>(processor, lindir::ParameterIDs::bandId(0, lindir::ParameterIDs::range)) = scaled;
+    REQUIRE(std::abs(processor.getState().bandTarget(0).dynamic.rangeDb - 6.0f) < 0.05f);
 }

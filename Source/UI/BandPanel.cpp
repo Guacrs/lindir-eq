@@ -46,10 +46,17 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     styleCaption(frequencyLabel, "Freq");
     styleCaption(gainLabel, "Gain");
     styleCaption(qLabel, "Q");
-    styleCaption(thresholdLabel, "Thresh");
+    styleCaption(thresholdLabel, "Threshold");
     styleCaption(rangeLabel, "Range");
     styleCaption(attackLabel, "Attack");
     styleCaption(releaseLabel, "Release");
+    styleCaption(triggerLabel, "Trigger");
+    triggerLabel.setJustificationType(juce::Justification::centredRight);
+    triggerLabel.setFont(juce::Font(12.0f));
+    thresholdLabel.setFont(juce::Font(11.0f));
+    rangeLabel.setFont(juce::Font(11.0f));
+    attackLabel.setFont(juce::Font(11.0f));
+    releaseLabel.setFont(juce::Font(11.0f));
     addAndMakeVisible(frequencyLabel);
     addAndMakeVisible(gainLabel);
     addAndMakeVisible(qLabel);
@@ -57,14 +64,15 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     addAndMakeVisible(rangeLabel);
     addAndMakeVisible(attackLabel);
     addAndMakeVisible(releaseLabel);
+    addAndMakeVisible(triggerLabel);
 
     styleKnob(frequencySlider, " Hz", 0);
     styleKnob(gainSlider, " dB", 1);
     styleKnob(qSlider, "", 2);
-    styleKnob(thresholdSlider, " dB", 1, 68);
-    styleKnob(rangeSlider, " dB", 1, 68);
-    styleKnob(attackSlider, " ms", 1, 64);
-    styleKnob(releaseSlider, " ms", 0, 64);
+    styleKnob(thresholdSlider, " dB", 1, 62);
+    styleKnob(rangeSlider, " dB", 1, 62);
+    styleKnob(attackSlider, " ms", 1, 58);
+    styleKnob(releaseSlider, " ms", 0, 58);
     addAndMakeVisible(frequencySlider);
     addAndMakeVisible(gainSlider);
     addAndMakeVisible(qSlider);
@@ -222,6 +230,33 @@ void BandPanel::bind(int index)
     };
     rangeSlider.setTextValueSuffix({});
 
+    auto plainNumber = [] (const juce::String& text)
+    {
+        return text.trim().getDoubleValue();
+    };
+
+    thresholdSlider.textFromValueFunction = [] (double value)
+    {
+        return juce::String(juce::roundToInt(value)) + " dB";
+    };
+    thresholdSlider.valueFromTextFunction = plainNumber;
+    thresholdSlider.setTextValueSuffix({});
+
+    attackSlider.textFromValueFunction = [] (double value)
+    {
+        const juce::String digits = value < 10.0 ? juce::String(value, 1) : juce::String(juce::roundToInt(value));
+        return digits + " ms";
+    };
+    attackSlider.valueFromTextFunction = plainNumber;
+    attackSlider.setTextValueSuffix({});
+
+    releaseSlider.textFromValueFunction = [] (double value)
+    {
+        return juce::String(juce::roundToInt(value)) + " ms";
+    };
+    releaseSlider.valueFromTextFunction = plainNumber;
+    releaseSlider.setTextValueSuffix({});
+
     frequencySlider.updateText();
     gainSlider.updateText();
     qSlider.updateText();
@@ -274,17 +309,32 @@ void BandPanel::refreshFromParameters()
     const BandTarget target = processor.getState().bandTarget(band);
     bypassButton.setToggleState(! target.enabled, juce::dontSendNotification);
     const bool shaped = dynamicShape(target.type);
-    const float alpha = shaped ? 1.0f : 0.45f;
-    dynamicButton.setAlpha(alpha);
-    triggerBox.setAlpha(alpha);
-    thresholdSlider.setAlpha(alpha);
-    rangeSlider.setAlpha(alpha);
-    attackSlider.setAlpha(alpha);
-    releaseSlider.setAlpha(alpha);
-    thresholdLabel.setAlpha(alpha);
-    rangeLabel.setAlpha(alpha);
-    attackLabel.setAlpha(alpha);
-    releaseLabel.setAlpha(alpha);
+    const bool engaged = shaped && target.dynamic.enabled;
+    const float knobAlpha = engaged ? 1.0f : (shaped ? 0.62f : 0.38f);
+    const float buttonAlpha = shaped ? 1.0f : 0.38f;
+    const juce::Colour accent = shaped ? palette::band(band) : palette::copper;
+    dynamicButton.setAlpha(buttonAlpha);
+    dynamicButton.setEnabled(shaped);
+    dynamicButton.setColour(juce::TextButton::buttonOnColourId, accent);
+    triggerBox.setAlpha(knobAlpha);
+    triggerBox.setEnabled(shaped);
+    triggerLabel.setAlpha(knobAlpha);
+    thresholdSlider.setAlpha(knobAlpha);
+    rangeSlider.setAlpha(knobAlpha);
+    attackSlider.setAlpha(knobAlpha);
+    releaseSlider.setAlpha(knobAlpha);
+    thresholdSlider.setEnabled(shaped);
+    rangeSlider.setEnabled(shaped);
+    attackSlider.setEnabled(shaped);
+    releaseSlider.setEnabled(shaped);
+    thresholdLabel.setAlpha(knobAlpha);
+    rangeLabel.setAlpha(knobAlpha);
+    attackLabel.setAlpha(knobAlpha);
+    releaseLabel.setAlpha(knobAlpha);
+
+    for (auto* slider : { &thresholdSlider, &rangeSlider, &attackSlider, &releaseSlider })
+        slider->setColour(juce::Slider::rotarySliderFillColourId, accent);
+
     repaint();
 }
 
@@ -299,6 +349,15 @@ void BandPanel::paint(juce::Graphics& g)
     g.fillRoundedRectangle(bounds.getX(), bounds.getY(), bounds.getWidth(), 4.0f, 1.0f);
     g.setColour(palette::gridStrong.withAlpha(0.7f));
     g.drawRoundedRectangle(bounds.reduced(0.5f), 10.0f, 1.0f);
+
+    if (! dynamicsWell.isEmpty())
+    {
+        auto well = dynamicsWell.toFloat();
+        g.setColour(palette::plot.withAlpha(0.72f));
+        g.fillRoundedRectangle(well, 8.0f);
+        g.setColour(accent.withAlpha(0.55f));
+        g.drawRoundedRectangle(well.reduced(0.5f), 8.0f, 1.0f);
+    }
 
     if (band >= 0 && processor.getState().bandTarget(band).solo)
     {
@@ -335,15 +394,19 @@ void BandPanel::resized()
     gainSlider.setBounds(knobs.removeFromLeft(column));
     qSlider.setBounds(knobs);
 
-    area.removeFromTop(2);
-    auto dynamicRow = area.removeFromTop(22);
-    triggerBox.setBounds(dynamicRow.removeFromRight(108).reduced(0, 1));
-    dynamicRow.removeFromRight(4);
+    area.removeFromTop(4);
+    dynamicsWell = area.removeFromTop(118);
+    auto dynamicsBlock = dynamicsWell.reduced(6, 4);
+    auto dynamicRow = dynamicsBlock.removeFromTop(22);
+    triggerBox.setBounds(dynamicRow.removeFromRight(104).reduced(0, 1));
+    dynamicRow.removeFromRight(2);
+    triggerLabel.setBounds(dynamicRow.removeFromRight(52));
+    dynamicRow.removeFromRight(6);
     dynamicButton.setBounds(dynamicRow.reduced(0, 1));
-    area.removeFromTop(1);
+    dynamicsBlock.removeFromTop(2);
 
-    auto dynamicCaptions = area.removeFromTop(14);
-    auto dynamicKnobs = area.removeFromTop(74);
+    auto dynamicCaptions = dynamicsBlock.removeFromTop(14);
+    auto dynamicKnobs = dynamicsBlock.removeFromTop(72);
     const int dynamicColumn = dynamicKnobs.getWidth() / 4;
     thresholdLabel.setBounds(dynamicCaptions.removeFromLeft(dynamicColumn));
     rangeLabel.setBounds(dynamicCaptions.removeFromLeft(dynamicColumn));

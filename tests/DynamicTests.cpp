@@ -454,3 +454,32 @@ TEST_CASE("Preview-level dynamic bell matches the hosted response check")
     REQUIRE(below > -0.6f);
     REQUIRE(below < 0.8f);
 }
+
+TEST_CASE("Dynamic gain meter follows the detector and clears when bypassed")
+{
+    constexpr double sampleRate = 48000.0;
+    lindir::LindirEQAudioProcessor processor;
+    setBand(processor, 0, true, lindir::EqType::bell, 1000.0f, 0.0f, 1.0f, 12);
+    setDynamics(processor, 0, true, -40.0f, 6.0f, 5.0f, 20.0f);
+    prepare(processor, sampleRate, 64);
+    REQUIRE(std::abs(processor.getDynamicGainDb(0)) < 0.05f);
+    REQUIRE(std::abs(processor.getDynamicGainDb(1)) < 0.05f);
+
+    double phase = 0.0;
+    renderTone(processor, 1000.0, sampleRate, 0.2f, 16000, nullptr, phase);
+    REQUIRE(processor.getDynamicGainDb(0) > 5.0f);
+    REQUIRE(std::abs(processor.getDynamicGainDb(1)) < 0.05f);
+
+    renderTone(processor, 1000.0, sampleRate, 0.0f, 24000, nullptr, phase);
+    REQUIRE(processor.getDynamicGainDb(0) < 0.5f);
+
+    renderTone(processor, 1000.0, sampleRate, 0.2f, 12000, nullptr, phase);
+    REQUIRE(processor.getDynamicGainDb(0) > 4.0f);
+
+    *parameter<juce::AudioParameterBool>(processor, lindir::ParameterIDs::bypass) = true;
+    juce::AudioBuffer<float> silent(2, 64);
+    silent.clear();
+    juce::MidiBuffer midi;
+    processor.processBlock(silent, midi);
+    REQUIRE(std::abs(processor.getDynamicGainDb(0)) < 0.05f);
+}

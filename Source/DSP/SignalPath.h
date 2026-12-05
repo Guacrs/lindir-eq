@@ -48,6 +48,10 @@ public:
 
     void snapOutputGain() noexcept { gain.snapToTarget(); }
 
+    float dynamicGainDb(int index) const noexcept { return bands.dynamicGainDb(index); }
+
+    void silenceDynamicMeter() noexcept { bands.silenceDynamicMeter(); }
+
     void process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr) noexcept
     {
         bands.process(buffer, sidechain);

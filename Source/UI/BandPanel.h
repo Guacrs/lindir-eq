@@ -34,6 +34,7 @@ private:
     int band = -1;
     int groupExtra = 0;
     bool ignorePlacementChange = false;
+    juce::Rectangle<int> dynamicsWell;
 
     juce::Label title;
     juce::Label frequencyLabel;
@@ -43,6 +44,7 @@ private:
     juce::Label rangeLabel;
     juce::Label attackLabel;
     juce::Label releaseLabel;
+    juce::Label triggerLabel;
     juce::ComboBox typeBox;
     juce::ComboBox slopeBox;
     juce::ComboBox placementBox;

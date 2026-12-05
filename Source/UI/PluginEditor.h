@@ -32,6 +32,7 @@ public:
     void resized() override;
     bool keyPressed(const juce::KeyPress&) override;
     void applySavedSize();
+    void selectBand(int index);
 
 private:
     class LookAndFeel;
@@ -41,7 +42,6 @@ private:
     void layoutContent(int width, int height);
     void timerCallback() override;
     void parameterChanged(const juce::String& parameterID, float newValue) override;
-    void selectBand(int index);
     int firstPlacedBand() const;
     void setBaseSize(int width, int height);
     void updateResizeLimits();
