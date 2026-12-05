@@ -146,7 +146,7 @@ struct TempFolder
 {
     TempFolder()
         : folder(juce::File::getSpecialLocation(juce::File::tempDirectory)
-                     .getNonexistentChildFile("LindirMatchTest", "", false))
+                     .getChildFile("LindirMatchTest-" + juce::Uuid().toString()))
     {
     }
 

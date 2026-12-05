@@ -30,6 +30,7 @@ void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     signalPath.setProcessingMode(state.getProcessingMode(), true);
     signalPath.setLinearQuality(state.getLinearQuality(), true);
     signalPath.setAutoGainEnabled(state.isAutoGainEnabled());
+    signalPath.setCharacter(state.getCharacter());
     syncBands(false);
     signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb(), state.getProcessingMode());
     signalPath.snapPhase();
@@ -109,6 +110,7 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), false);
     signalPath.setLinearQuality(state.getLinearQuality(), false);
+    signalPath.setCharacter(state.getCharacter());
     signalPath.setAutoGainEnabled(state.isAutoGainEnabled());
     syncOutputGain(false);
     syncBands(false);
@@ -214,6 +216,7 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     signalPath.setProcessingMode(state.getProcessingMode(), true);
     signalPath.setLinearQuality(state.getLinearQuality(), true);
     signalPath.setAutoGainEnabled(state.isAutoGainEnabled());
+    signalPath.setCharacter(state.getCharacter());
     signalPath.snapPhase();
     syncOutputGain(true);
     syncBands(true);
