@@ -5,6 +5,9 @@
 
 #include <cmath>
 
+static_assert(std::atomic<float>::is_always_lock_free,
+              "The dynamic-gain meter is read on the message thread and must stay lock-free.");
+
 namespace lindir
 {
 
@@ -116,6 +119,7 @@ void EqBank::prepare(double newSampleRate, int)
     }
 
     prepared = true;
+    publishDynamicGain();
 }
 
 void EqBank::reset() noexcept
@@ -132,6 +136,8 @@ void EqBank::reset() noexcept
         band.clearState();
         band.redesign(sampleRate);
     }
+
+    publishDynamicGain();
 }
 
 void EqBank::setTarget(int index, const BandTarget& target) noexcept
@@ -173,6 +179,24 @@ void EqBank::snapTargets() noexcept
         band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
+    }
+
+    publishDynamicGain();
+}
+
+void EqBank::publishDynamicGain() noexcept
+{
+    for (int index = 0; index < maxBands; ++index)
+    {
+        const auto& band = bands[index];
+        const bool restingBypass = (! band.target.enabled) && (! band.mix.moving)
+                                   && band.mix.value < 1.0e-6f;
+        float shown = 0.0f;
+
+        if (activeSolo < 0 && ! restingBypass && std::isfinite(band.dynamicDb))
+            shown = band.dynamicDb;
+
+        dynamicMeter[index].store(shown, std::memory_order_relaxed);
     }
 }
 
@@ -393,6 +417,8 @@ void EqBank::process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<f
         if (channels > 1)
             channelData[1][sample] = right;
     }
+
+    publishDynamicGain();
 }
 
 } // namespace lindir

@@ -49,6 +49,7 @@ int main(int argc, char* argv[])
     lindir::setBandPlacement(state, 2, lindir::StereoPlacement::left);
     lindir::setBandPlacement(state, 3, lindir::StereoPlacement::mid);
     lindir::setBandPlacement(state, 4, lindir::StereoPlacement::side);
+    lindir::setBandDynamics(state, 2, true, -18.0f, 9.0f, 12.0f, 140.0f);
 
     const std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
 
@@ -56,6 +57,9 @@ int main(int argc, char* argv[])
         return fail("editor was not created");
 
     editor->setSize(lindir::PluginEditor::editorWidth, lindir::PluginEditor::editorHeight);
+
+    if (auto* view = dynamic_cast<lindir::PluginEditor*>(editor.get()))
+        view->selectBand(2);
 
     // Paint once so the GPL splash starts its timer, then let that splash fade
     // before grabbing the picture a host user sees a moment later.

@@ -47,6 +47,9 @@ public:
 
     bool isSidechainConnected() const noexcept;
 
+    // Current dynamic gain for one band, in dB. Lock-free; safe on the message thread.
+    float getDynamicGainDb(int index) const noexcept { return signalPath.dynamicGainDb(index); }
+
     PluginState& getState() noexcept { return state; }
     const PluginState& getState() const noexcept { return state; }
     SpectrumTap& getSpectrum() noexcept { return spectrum; }

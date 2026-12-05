@@ -231,6 +231,6 @@ jobs:
 
             `LindirEQ-editor.png` is that same editor screenshot on its own.
 
-            This build adds an external sidechain on the Audio Unit sidechain input. Each dynamic band can listen to its own input or to that sidechain. The detector still filters the trigger to the band's frequency region. The analyzer can draw the sidechain spectrum when the sidechain is connected. v0.5.0-a1 and v0.4.0 sessions still open.
+            This build draws the dynamic range on the plot. Each dynamic band shades the space between its static curve and its range limit, and a line follows the gain the detector is applying. That gain crosses from the audio thread on a lock-free atomic, once per block. A handle on the node sets the range, and the band panel keeps threshold, attack, release, and the trigger source together. The editor screenshot includes one dynamic band with that shade. v0.5.0-a2 and earlier sessions still open.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

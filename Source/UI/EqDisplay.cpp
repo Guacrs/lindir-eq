@@ -6,6 +6,7 @@
 #include "BandClipboard.h"
 #include "BandEdit.h"
 #include "DSP/ResponseCurve.h"
+#include "DynamicDisplay.h"
 #include "NoteGrid.h"
 #include "SpectrumGrab.h"
 #include "UiPalette.h"
@@ -39,7 +40,59 @@ bool sameBand(const BandTarget& left, const BandTarget& right) noexcept
         && left.slopeIndex == right.slopeIndex
         && std::abs(left.frequencyHz - right.frequencyHz) < 0.05f
         && std::abs(left.gainDb - right.gainDb) < 0.02f
-        && std::abs(left.q - right.q) < 0.002f;
+        && std::abs(left.q - right.q) < 0.002f
+        && left.dynamic.enabled == right.dynamic.enabled
+        && std::abs(left.dynamic.rangeDb - right.dynamic.rangeDb) < 0.02f;
+}
+
+constexpr int curvePoints = 200;
+
+float curveHz(int point) noexcept
+{
+    const float norm = static_cast<float>(point) / static_cast<float>(curvePoints - 1);
+    return static_cast<float>(GraphMap::minimumHz
+                             * std::pow(static_cast<double>(GraphMap::maximumHz) / GraphMap::minimumHz,
+                                        static_cast<double>(norm)));
+}
+
+void appendMagnitude(juce::Path& path, const DesignedBand& designed, const GraphMap& map, double rate)
+{
+    for (int point = 0; point < curvePoints; ++point)
+    {
+        const float hz = curveHz(point);
+        const float x = map.xForHz(hz);
+        const float y = map.yForDb(designedMagnitudeDb(designed, static_cast<double>(hz), rate));
+
+        if (point == 0)
+            path.startNewSubPath(x, y);
+        else
+            path.lineTo(x, y);
+    }
+}
+
+void fillBetween(juce::Path& path, const DesignedBand& resting, const DesignedBand& limit, const GraphMap& map, double rate)
+{
+    float x[curvePoints];
+    float yResting[curvePoints];
+    float yLimit[curvePoints];
+
+    for (int point = 0; point < curvePoints; ++point)
+    {
+        const float hz = curveHz(point);
+        x[point] = map.xForHz(hz);
+        yResting[point] = map.yForDb(designedMagnitudeDb(resting, static_cast<double>(hz), rate));
+        yLimit[point] = map.yForDb(designedMagnitudeDb(limit, static_cast<double>(hz), rate));
+    }
+
+    path.startNewSubPath(x[0], yResting[0]);
+
+    for (int point = 1; point < curvePoints; ++point)
+        path.lineTo(x[point], yResting[point]);
+
+    for (int point = curvePoints - 1; point >= 0; --point)
+        path.lineTo(x[point], yLimit[point]);
+
+    path.closeSubPath();
 }
 
 juce::AudioParameterFloat* floatParam(PluginState& state, int index, const char* field)
@@ -87,6 +140,9 @@ EqDisplay::EqDisplay(LindirEQAudioProcessor& processorIn)
     freqEntry.onEscapeKey = cancel;
     gainEntry.onEscapeKey = cancel;
     qEntry.onEscapeKey = cancel;
+
+    for (int& epoch : liveEpoch)
+        epoch = -1;
 }
 
 void EqDisplay::setSpectrum(const float* newPre,
@@ -216,6 +272,14 @@ void EqDisplay::setBandQ(int index, float q)
         parameter->setValueNotifyingHost(parameter->convertTo0to1(std::max(minimumQ, std::min(maximumQ, q))));
 }
 
+void EqDisplay::setBandRange(int index, float rangeDb)
+{
+    const float clamped = std::max(dynamicRangeMinDb, std::min(dynamicRangeMaxDb, rangeDb));
+
+    if (auto* parameter = floatParam(processor.getState(), index, ParameterIDs::range))
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(clamped));
+}
+
 void EqDisplay::rebuildMarkers()
 {
     const GraphMap map = mapFor(getLocalBounds().toFloat());
@@ -228,6 +292,11 @@ void EqDisplay::rebuildMarkers()
         markers[index].present = bandIsPlaced(target);
         markers[index].x = map.xForHz(target.frequencyHz);
         markers[index].y = map.yForDb(scaledGainDb(target.gainDb, scale));
+        const RangeHandle handle = rangeHandleFor(map, target, scale);
+        rangeHandles[index].index = index;
+        rangeHandles[index].present = handle.present;
+        rangeHandles[index].x = handle.x;
+        rangeHandles[index].y = handle.y;
     }
 }
 
@@ -265,6 +334,7 @@ void EqDisplay::rebuildCurves()
     for (int index = 0; index < maxBands; ++index)
     {
         bandPaths[index].clear();
+        rangeFills[index].clear();
 
         if (! bandIsPlaced(targets[index]))
             continue;
@@ -283,6 +353,25 @@ void EqDisplay::rebuildCurves()
                 bandPaths[index].startNewSubPath(x, y);
             else
                 bandPaths[index].lineTo(x, y);
+        }
+
+        if (dynamicDisplayActive(targets[index]) && std::abs(targets[index].dynamic.rangeDb) > 0.04f)
+        {
+            const float restingGain = scaledGainDb(targets[index].gainDb, gainScale);
+            const float limitGain = dynamicLimitDb(targets[index].gainDb, targets[index].dynamic.rangeDb, gainScale);
+            const DesignedBand resting = designBand(targets[index].type,
+                                                    targets[index].frequencyHz,
+                                                    restingGain,
+                                                    targets[index].q,
+                                                    targets[index].slopeIndex,
+                                                    rate);
+            const DesignedBand limit = designBand(targets[index].type,
+                                                  targets[index].frequencyHz,
+                                                  limitGain,
+                                                  targets[index].q,
+                                                  targets[index].slopeIndex,
+                                                  rate);
+            fillBetween(rangeFills[index], resting, limit, map, rate);
         }
     }
 
@@ -311,6 +400,46 @@ void EqDisplay::rebuildCurves()
     cachedRate = rate;
     cachedPlot = plot;
     curvesValid = true;
+    ++curveEpoch;
+}
+
+void EqDisplay::rebuildLiveCurves()
+{
+    const GraphMap map = mapFor(getLocalBounds().toFloat());
+    const double rate = processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0;
+    const float gainScale = processor.getState().getGainScale();
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        const BandTarget target = processor.getState().bandTarget(index);
+
+        if (! dynamicDisplayActive(target))
+        {
+            if (! livePaths[index].isEmpty())
+                livePaths[index].clear();
+
+            liveAdded[index] = 0.0f;
+            liveEpoch[index] = curveEpoch;
+            continue;
+        }
+
+        const float added = processor.getDynamicGainDb(index);
+
+        if (liveEpoch[index] == curveEpoch && std::abs(added - liveAdded[index]) < 0.04f)
+            continue;
+
+        livePaths[index].clear();
+        const float gain = gainWithAddedDb(target.gainDb, added, gainScale);
+        const DesignedBand designed = designBand(target.type,
+                                                 target.frequencyHz,
+                                                 gain,
+                                                 target.q,
+                                                 target.slopeIndex,
+                                                 rate);
+        appendMagnitude(livePaths[index], designed, map, rate);
+        liveAdded[index] = added;
+        liveEpoch[index] = curveEpoch;
+    }
 }
 
 void EqDisplay::paint(juce::Graphics& g)
@@ -318,6 +447,7 @@ void EqDisplay::paint(juce::Graphics& g)
     g.fillAll(palette::canvas);
     rebuildMarkers();
     rebuildCurves();
+    rebuildLiveCurves();
 
     const GraphMap map = mapFor(getLocalBounds().toFloat());
     const auto plot = juce::Rectangle<float>(map.left, map.top, map.width(), map.height());
@@ -402,6 +532,15 @@ void EqDisplay::paint(juce::Graphics& g)
 
     for (int index = 0; index < maxBands; ++index)
     {
+        if (rangeFills[index].isEmpty())
+            continue;
+
+        g.setColour(palette::band(index).withAlpha(index == selectedBand ? 0.34f : 0.22f));
+        g.fillPath(rangeFills[index]);
+    }
+
+    for (int index = 0; index < maxBands; ++index)
+    {
         if (! markers[index].present)
             continue;
 
@@ -424,6 +563,15 @@ void EqDisplay::paint(juce::Graphics& g)
     const int solo = firstSoloBand(cachedTargets, maxBands);
     g.setColour(solo >= 0 ? palette::solo : palette::ivory);
     g.strokePath(compositePath, juce::PathStrokeType(2.15f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    for (int index = 0; index < maxBands; ++index)
+    {
+        if (livePaths[index].isEmpty())
+            continue;
+
+        g.setColour(palette::band(index).withAlpha(index == selectedBand ? 0.95f : 0.8f));
+        g.strokePath(livePaths[index], juce::PathStrokeType(1.7f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
 
     g.setColour(palette::muted);
     g.setFont(juce::Font(11.0f));
@@ -469,6 +617,10 @@ void EqDisplay::paint(juce::Graphics& g)
     if (selectedBand >= 0 && selectedBand < maxBands && markers[selectedBand].present)
         paintNode(g, selectedBand, true);
 
+    for (int index = 0; index < maxBands; ++index)
+        if (rangeHandles[index].present)
+            paintRangeHandle(g, index);
+
     if (hoverBand >= 0 && hoverBand < maxBands && markers[hoverBand].present)
     {
         const BandTarget target = processor.getState().bandTarget(hoverBand);
@@ -477,7 +629,11 @@ void EqDisplay::paint(juce::Graphics& g)
         if (target.placement != StereoPlacement::stereo)
             text << "   " << stereoPlacementNames[static_cast<int>(target.placement)];
 
-        auto box = juce::Rectangle<float>(markers[hoverBand].x + 14.0f, markers[hoverBand].y - 28.0f, target.placement == StereoPlacement::stereo ? 210.0f : 260.0f, 22.0f);
+        if (dynamicDisplayActive(target))
+            text << "   range " << signedDb(target.dynamic.rangeDb);
+
+        const bool wide = target.placement != StereoPlacement::stereo || dynamicDisplayActive(target);
+        auto box = juce::Rectangle<float>(markers[hoverBand].x + 14.0f, markers[hoverBand].y - 28.0f, wide ? 320.0f : 210.0f, 22.0f);
 
         if (box.getRight() > map.right)
             box.setX(markers[hoverBand].x - 14.0f - box.getWidth());
@@ -575,12 +731,48 @@ void EqDisplay::paintNode(juce::Graphics& g, int index, bool selected) const
             g.fillRoundedRectangle(x + tick - 3.0f, y - 1.1f, 3.0f, 2.2f, 1.0f);
         }
     }
+
+    if (! dynamicDisplayActive(target))
+        return;
+
+    // Two short ticks to the left of the node: dynamics is armed. The upper
+    // tick lights when the detector is adding gain, the lower when it is cutting.
+    const float live = processor.getDynamicGainDb(index);
+    auto mark = juce::Rectangle<float>(x - 19.0f, y - 7.0f, 4.5f, 14.0f);
+    g.setColour(colour.withAlpha(0.95f));
+    g.fillRoundedRectangle(mark, 1.6f);
+    g.setColour(palette::plot);
+    g.fillRect(mark.getX(), y - 1.1f, mark.getWidth(), 2.2f);
+
+    if (std::abs(live) > 0.35f)
+    {
+        g.setColour(palette::ivory.withAlpha(0.92f));
+        const float lit = live > 0.0f ? y - 6.2f : y + 1.6f;
+        g.fillRoundedRectangle(x - 18.2f, lit, 2.9f, 3.0f, 1.0f);
+    }
+}
+
+void EqDisplay::paintRangeHandle(juce::Graphics& g, int index) const
+{
+    if (! rangeHandles[index].present || ! markers[index].present)
+        return;
+
+    const float x = rangeHandles[index].x;
+    const float y = rangeHandles[index].y;
+    const juce::Colour colour = palette::band(index);
+    g.setColour(colour.withAlpha(index == selectedBand || index == hoverBand ? 0.9f : 0.65f));
+    g.drawLine(markers[index].x, markers[index].y, x, y, 1.25f);
+    g.setColour(palette::canvas);
+    g.fillEllipse(x - 5.0f, y - 5.0f, 10.0f, 10.0f);
+    g.setColour(colour);
+    g.fillEllipse(x - 3.1f, y - 3.1f, 6.2f, 6.2f);
 }
 
 void EqDisplay::mouseMove(const juce::MouseEvent& event)
 {
     rebuildMarkers();
-    const int hit = hitTestNode(markers, maxBands, event.position.x, event.position.y, 14.0f);
+    const int handleHit = hitTestNode(rangeHandles, maxBands, event.position.x, event.position.y, 8.0f);
+    const int hit = handleHit >= 0 ? handleHit : hitTestNode(markers, maxBands, event.position.x, event.position.y, 14.0f);
 
     if (hit != hoverBand)
     {
@@ -601,6 +793,8 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
         commitValueEditor();
 
     endEdits();
+    rangeDrag = false;
+    rangeBand = -1;
     rebuildMarkers();
     const GraphMap map = mapFor(getLocalBounds().toFloat());
     const int note = pianoNoteAt(map, event.position.x, event.position.y);
@@ -633,7 +827,8 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
         return;
     }
 
-    const int hit = hitTestNode(markers, maxBands, event.position.x, event.position.y, 14.0f);
+    const int handleHit = hitTestNode(rangeHandles, maxBands, event.position.x, event.position.y, 8.0f);
+    const int hit = handleHit >= 0 ? handleHit : hitTestNode(markers, maxBands, event.position.x, event.position.y, 14.0f);
 
     if (event.mods.isPopupMenu())
     {
@@ -669,6 +864,29 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
         }
 
         repaint();
+        return;
+    }
+
+    if (handleHit >= 0)
+    {
+        if (! isGrouped(handleHit))
+        {
+            clearGroup();
+            inGroup[handleHit] = true;
+        }
+
+        selectBand(handleHit);
+        pressedEmpty = false;
+        dragging = false;
+        qDrag = false;
+        rangeDrag = true;
+        rangeBand = handleHit;
+        pressX = event.position.x;
+        pressY = event.position.y;
+        const BandTarget primary = processor.getState().bandTarget(handleHit);
+        dragStartRange = primary.dynamic.rangeDb;
+        dragStartPointerDb = map.dbForY(event.position.y);
+        beginEdit(floatParam(processor.getState(), handleHit, ParameterIDs::range));
         return;
     }
 
@@ -734,13 +952,21 @@ void EqDisplay::mouseDown(const juce::MouseEvent& event)
 
 void EqDisplay::mouseDrag(const juce::MouseEvent& event)
 {
-    if (! dragging || selectedBand < 0)
-        return;
-
     const GraphMap map = mapFor(getLocalBounds().toFloat());
     const bool fine = event.mods.isShiftDown();
-
     const float scale = processor.getState().getGainScale();
+
+    if (rangeDrag && rangeBand >= 0)
+    {
+        const float pointerDb = fineBlend(dragStartPointerDb, map.dbForY(event.position.y), fine, false);
+        setBandRange(rangeBand, rangeDbFromDrag(dragStartRange, dragStartPointerDb, pointerDb, scale));
+        curvesValid = false;
+        repaint();
+        return;
+    }
+
+    if (! dragging || selectedBand < 0)
+        return;
 
     if (qDrag || event.mods.isCommandDown())
     {
@@ -805,6 +1031,8 @@ void EqDisplay::mouseUp(const juce::MouseEvent& event)
 
     pressedEmpty = false;
     dragging = false;
+    rangeDrag = false;
+    rangeBand = -1;
     repaint();
 }
 

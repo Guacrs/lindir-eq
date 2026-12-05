@@ -8,6 +8,8 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <atomic>
+
 namespace lindir
 {
 
@@ -28,6 +30,22 @@ public:
     }
     void snapTargets() noexcept;
     void process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr) noexcept;
+
+    // Last dynamic gain applied to this band, in dB. The audio thread stores
+    // it once per block; the editor loads it. No allocation and no lock.
+    float dynamicGainDb(int index) const noexcept
+    {
+        if (index < 0 || index >= maxBands)
+            return 0.0f;
+
+        return dynamicMeter[index].load(std::memory_order_relaxed);
+    }
+
+    void silenceDynamicMeter() noexcept
+    {
+        for (auto& meter : dynamicMeter)
+            meter.store(0.0f, std::memory_order_relaxed);
+    }
 
 private:
     static constexpr int maxChannels = 2;
@@ -100,8 +118,11 @@ private:
         float processSample(float input, int channel) noexcept;
     };
 
+    void publishDynamicGain() noexcept;
+
     Band bands[maxBands];
     DynamicGain dynamics;
+    std::atomic<float> dynamicMeter[maxBands] {};
     float gainScale = 1.0f;
     double sampleRate = 48000.0;
     bool prepared = false;

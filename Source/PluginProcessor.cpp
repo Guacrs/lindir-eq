@@ -104,6 +104,7 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         if (capture)
             spectrum.pushDry(main);
 
+        signalPath.silenceDynamicMeter();
         return;
     }
 
