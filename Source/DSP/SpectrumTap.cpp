@@ -297,10 +297,13 @@ void SpectrumTap::consume() noexcept
         analyse(preHistory, preWrite, preTarget);
         analyse(postHistory, postWrite, postTarget);
 
-        if (sideCount >= fftSize)
+        sideFresh = sideCount >= fftSize;
+
+        if (sideFresh)
             analyse(sideHistory, sideWrite, sideTarget);
 
         samplesSinceFft = 0;
+        ++analyses;
         primed = true;
     }
     else if (primed && preAdvance == 0)
