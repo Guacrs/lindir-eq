@@ -3,6 +3,8 @@
 
 #include "EqDisplay.h"
 
+#include "HelpHints.h"
+
 #include "BandClipboard.h"
 #include "BandEdit.h"
 #include "DSP/ResponseCurve.h"
@@ -779,6 +781,36 @@ void EqDisplay::mouseMove(const juce::MouseEvent& event)
         hoverBand = hit;
         repaint();
     }
+}
+
+juce::String EqDisplay::hintAt(juce::Point<float> position)
+{
+    rebuildMarkers();
+
+    if (hitTestNode(rangeHandles, maxBands, position.x, position.y, 8.0f) >= 0)
+        return hints::plotRangeHandle;
+
+    if (hitTestNode(markers, maxBands, position.x, position.y, 14.0f) >= 0)
+        return hints::plotNode;
+
+    const GraphMap map = mapFor(getLocalBounds().toFloat());
+
+    if (pianoNoteAt(map, position.x, position.y) >= 0)
+        return hints::plotPiano;
+
+    if (getPlotBounds().contains(position))
+        return hints::plotEmpty;
+
+    return {};
+}
+
+juce::String EqDisplay::getTooltip()
+{
+    // No hints while a drag or the value editor is in progress.
+    if (dragging || rangeDrag || valueEditorBand >= 0)
+        return {};
+
+    return hintAt(getMouseXYRelative().toFloat());
 }
 
 void EqDisplay::mouseExit(const juce::MouseEvent&)

@@ -96,10 +96,25 @@ float EqBank::Band::processSample(float input, int channel) noexcept
     return output * designed.makeup;
 }
 
+void EqBank::Band::applyPending() noexcept
+{
+    if (! pending)
+        return;
+
+    pending = false;
+    target.type = pendingType;
+    target.slopeIndex = pendingSlope;
+    target.placement = pendingPlacement;
+    // The band is silent here, so its old filter memory can go.
+    clearState();
+    designDirty = true;
+}
+
 void EqBank::prepare(double newSampleRate, int)
 {
     sampleRate = newSampleRate > 1000.0 ? newSampleRate : 48000.0;
     const float coefficient = static_cast<float>(1.0 - std::exp(-1.0 / (smoothSeconds * sampleRate)));
+    duckStep = static_cast<float>(1.0 / std::max(1.0, switchFadeSeconds * sampleRate));
     dynamics.setGainScale(gainScale);
     dynamics.prepare(sampleRate);
 
@@ -112,7 +127,10 @@ void EqBank::prepare(double newSampleRate, int)
         band.frequency.snap();
         band.gain.snap();
         band.q.snap();
+        band.applyPending();
+        band.mix.assign(band.target.enabled ? 1.0f : 0.0f);
         band.mix.snap();
+        band.duck = 1.0f;
         band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
@@ -131,7 +149,10 @@ void EqBank::reset() noexcept
         band.frequency.snap();
         band.gain.snap();
         band.q.snap();
+        band.applyPending();
+        band.mix.assign(band.target.enabled ? 1.0f : 0.0f);
         band.mix.snap();
+        band.duck = 1.0f;
         band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
@@ -146,15 +167,33 @@ void EqBank::setTarget(int index, const BandTarget& target) noexcept
         return;
 
     auto& band = bands[index];
-    band.target.type = target.type;
-    band.target.slopeIndex = target.slopeIndex;
+    const bool discreteChange = band.target.type != target.type
+                             || band.target.slopeIndex != target.slopeIndex
+                             || band.target.placement != target.placement;
+    const bool audible = prepared && band.mix.value > 1.0e-6f && band.target.enabled;
+
     band.target.enabled = target.enabled;
     band.target.solo = target.solo;
 
-    if (band.target.placement != target.placement)
+    if (band.pending || (discreteChange && audible))
     {
-        band.target.placement = target.placement;
-        band.clearState();
+        // Fade out first. A later change while fading just replaces what
+        // will be switched in.
+        band.pending = true;
+        band.pendingType = target.type;
+        band.pendingSlope = target.slopeIndex;
+        band.pendingPlacement = target.placement;
+    }
+    else
+    {
+        band.target.type = target.type;
+        band.target.slopeIndex = target.slopeIndex;
+
+        if (band.target.placement != target.placement)
+        {
+            band.target.placement = target.placement;
+            band.clearState();
+        }
     }
     band.frequency.assign(std::max(minimumFrequencyHz, std::min(maximumFrequencyHz, target.frequencyHz)));
     band.gain.assign(scaledGainDb(target.gainDb, gainScale));
@@ -175,7 +214,10 @@ void EqBank::snapTargets() noexcept
         band.frequency.snap();
         band.gain.snap();
         band.q.snap();
+        band.applyPending();
+        band.mix.assign(band.target.enabled ? 1.0f : 0.0f);
         band.mix.snap();
+        band.duck = 1.0f;
         band.dynamicDb = 0.0f;
         band.clearState();
         band.redesign(sampleRate);
@@ -262,6 +304,21 @@ void EqBank::process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<f
             band.q.next();
             band.mix.next();
 
+            if (band.pending)
+            {
+                band.duck -= duckStep;
+
+                if (band.duck <= 0.0f)
+                {
+                    band.duck = 0.0f;
+                    band.applyPending();
+                }
+            }
+            else if (band.duck < 1.0f)
+            {
+                band.duck = std::min(1.0f, band.duck + duckStep);
+            }
+
             const bool restingBypass = (! band.target.enabled) && (! band.mix.moving)
                                        && band.mix.value < 1.0e-6f;
 
@@ -291,7 +348,7 @@ void EqBank::process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<f
 
         auto filtered = [&] (Band& band, float input, int channel) noexcept
         {
-            return blend(input, band.processSample(input, channel), band.mix.value);
+            return blend(input, band.processSample(input, channel), band.mix.value * band.duck);
         };
 
         auto auditioned = [&] (float input, int channel) noexcept

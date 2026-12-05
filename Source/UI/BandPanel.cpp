@@ -3,6 +3,8 @@
 
 #include "BandPanel.h"
 
+#include "HelpHints.h"
+
 #include "BandEdit.h"
 #include "UiPalette.h"
 
@@ -120,6 +122,22 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     addAndMakeVisible(soloButton);
     addAndMakeVisible(deleteButton);
     setVisible(false);
+
+    typeBox.setTooltip(hints::bandType);
+    slopeBox.setTooltip(hints::bandSlope);
+    placementBox.setTooltip(hints::bandPlacement);
+    triggerBox.setTooltip(hints::bandTrigger);
+    frequencySlider.setTooltip(hints::bandFrequency);
+    gainSlider.setTooltip(hints::bandGain);
+    qSlider.setTooltip(hints::bandQ);
+    thresholdSlider.setTooltip(hints::bandThreshold);
+    rangeSlider.setTooltip(hints::bandRange);
+    attackSlider.setTooltip(hints::bandAttack);
+    releaseSlider.setTooltip(hints::bandRelease);
+    dynamicButton.setTooltip(hints::bandDynamic);
+    bypassButton.setTooltip(hints::bandBypass);
+    soloButton.setTooltip(hints::bandSolo);
+    deleteButton.setTooltip(hints::bandDelete);
 }
 
 void BandPanel::clearAttachments()

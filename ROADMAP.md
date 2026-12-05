@@ -20,11 +20,11 @@ Shipped:
 - v0.7.0-a3 A/B compare saved with the session, with copy between the slots. The view controls move into one View menu
 - v0.7.0-a4 preset save and load in an own XML format in the user's preset folder, with a preset menu
 - v0.7.0-a5 Active Band frequency, gain, and Q parameters that follow the selected band, for MIDI learn through Logic's controller assignments
+- v0.7.0 hover help hints with a View-menu switch, and click-free type, slope, and placement changes
 
 Planned:
 
 - optional auto threshold for a dynamic band
-- the rest of v0.7.0: help hints, smoothed parameter interpolation
 - v0.8.0 spectral dynamics, EQ match against the external sidechain or a saved reference spectrum, and collision detection with the sidechain
 - v0.9.0 character modes with gentle and warm saturation, drawing a curve that is fit with bands, a list of other Lindir instances in the session through shared memory, and multichannel layouts up to 7.1.4
 

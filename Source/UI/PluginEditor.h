@@ -39,6 +39,11 @@ public:
     void toggleCompare();
     void copyCompare();
 
+    // Hover hints. Kept in the session tree as showHints, on by default.
+    bool hintsEnabled() const;
+    void setHintsEnabled(bool enabled);
+    bool hasTooltipWindow() const noexcept { return tooltips != nullptr; }
+
 private:
     class LookAndFeel;
     class Content;
@@ -71,6 +76,7 @@ private:
 
     std::unique_ptr<Content> content;
     std::unique_ptr<ActivityListener> activity;
+    std::unique_ptr<juce::TooltipWindow> tooltips;
     std::unique_ptr<HistoryButton> undoButton;
     std::unique_ptr<HistoryButton> redoButton;
     EqDisplay display;

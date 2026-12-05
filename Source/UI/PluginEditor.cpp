@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 
 #include "BandEdit.h"
+#include "HelpHints.h"
 #include "DSP/AutoGain.h"
 #include "UiPalette.h"
 
@@ -231,8 +232,8 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
 
     undoButton = std::make_unique<HistoryButton>(false);
     redoButton = std::make_unique<HistoryButton>(true);
-    undoButton->setTooltip("Undo (Cmd-Z)");
-    redoButton->setTooltip("Redo (Shift-Cmd-Z)");
+    undoButton->setTooltip(hints::undo);
+    redoButton->setTooltip(hints::redo);
     undoButton->onClick = [this] { undo(); };
     redoButton->onClick = [this] { redo(); };
     content->addAndMakeVisible(*undoButton);
@@ -256,30 +257,33 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
         analyzerNames.add(analyzerModeNames[index]);
 
     analyzerBox.addItemList(analyzerNames, 1);
+    analyzerBox.setTooltip(hints::analyzer);
     content->addAndMakeVisible(analyzerBox);
     analyzerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::analyzer, analyzerBox);
 
     sidechainButton.setClickingTogglesState(true);
     sidechainButton.setButtonText("SC");
+    sidechainButton.setTooltip(hints::sidechain);
     sidechainButton.setColour(juce::TextButton::buttonOnColourId, palette::sidechainTrace.withAlpha(0.85f));
     content->addAndMakeVisible(sidechainButton);
     sidechainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::sidechainTrace, sidechainButton);
 
     viewButton.setButtonText("View");
-    viewButton.setTooltip("Plot range, note snap, window scale and size");
+    viewButton.setTooltip(hints::view);
     viewButton.onClick = [this] { showViewMenu(); };
     content->addAndMakeVisible(viewButton);
 
     phaseButton.setClickingTogglesState(true);
     phaseButton.setButtonText("Invert");
+    phaseButton.setTooltip(hints::invert);
     content->addAndMakeVisible(phaseButton);
     phaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::phaseInvert, phaseButton);
 
     modeBox.setJustificationType(juce::Justification::centredLeft);
-    modeBox.setTooltip("Processing mode");
+    modeBox.setTooltip(hints::mode);
 
     for (int index = 0; index < selectableProcessingModeCount; ++index)
         modeBox.addItem(processingModeNames[index], index + 1);
@@ -289,7 +293,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
         processor.getState().apvts, ParameterIDs::processingMode, modeBox);
 
     qualityBox.setJustificationType(juce::Justification::centredLeft);
-    qualityBox.setTooltip("Linear phase quality. Finer is a longer filter and more latency");
+    qualityBox.setTooltip(hints::quality);
 
     for (int index = 0; index < linearQualityCount; ++index)
         qualityBox.addItem(linearQualityNames[index], index + 1);
@@ -299,12 +303,12 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     qualityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::linearQuality, qualityBox);
 
-    presetButton.setTooltip("Load, save, and manage presets");
+    presetButton.setTooltip(hints::presets);
     presetButton.onClick = [this] { showPresetMenu(); };
     content->addAndMakeVisible(presetButton);
     refreshPresetButton();
 
-    compareButton.setTooltip("Switch between the A and B states");
+    compareButton.setTooltip(hints::compare);
     compareButton.onClick = [this] { toggleCompare(); };
     compareCopyButton.onClick = [this] { copyCompare(); };
     content->addAndMakeVisible(compareButton);
@@ -316,6 +320,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     outputSlider.setColour(juce::Slider::rotarySliderFillColourId, palette::copper);
     outputSlider.setColour(juce::Slider::rotarySliderOutlineColourId, palette::gridStrong);
     outputSlider.setColour(juce::Slider::thumbColourId, palette::ivory);
+    outputSlider.setTooltip(hints::output);
     content->addAndMakeVisible(outputSlider);
 
     gainScaleSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -323,6 +328,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     gainScaleSlider.setColour(juce::Slider::rotarySliderFillColourId, palette::band(2));
     gainScaleSlider.setColour(juce::Slider::rotarySliderOutlineColourId, palette::gridStrong);
     gainScaleSlider.setColour(juce::Slider::thumbColourId, palette::ivory);
+    gainScaleSlider.setTooltip(hints::gainScale);
     content->addAndMakeVisible(gainScaleSlider);
     gainScaleLabel.setText("100%", juce::dontSendNotification);
     gainScaleLabel.setFont(juce::Font(11.0f));
@@ -341,6 +347,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
 
     bypassButton.setClickingTogglesState(true);
     bypassButton.setButtonText("Bypass");
+    bypassButton.setTooltip(hints::bypass);
     content->addAndMakeVisible(bypassButton);
     bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         processor.getState().apvts, ParameterIDs::bypass, bypassButton);
@@ -380,6 +387,8 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     setResizable(true, true);
     applyingSize = false;
     persistSize = true;
+    setHintsEnabled(hintsEnabled());
+
     // Edits made while the editor was closed, and the solo fix-up above, are
     // not steps.
     processor.getHistory().absorbPending();
@@ -639,6 +648,26 @@ void PluginEditor::askPresetName()
                             true);
 }
 
+namespace
+{
+const juce::Identifier showHintsProperty { "showHints" };
+}
+
+bool PluginEditor::hintsEnabled() const
+{
+    return static_cast<bool>(processor.getState().apvts.state.getProperty(showHintsProperty, true));
+}
+
+void PluginEditor::setHintsEnabled(bool enabled)
+{
+    processor.getState().apvts.state.setProperty(showHintsProperty, enabled, nullptr);
+
+    if (enabled && tooltips == nullptr)
+        tooltips = std::make_unique<juce::TooltipWindow>(this, 700);
+    else if (! enabled)
+        tooltips.reset();
+}
+
 void PluginEditor::setChoice(const char* parameterID, int index)
 {
     if (auto* parameter = dynamic_cast<juce::AudioParameterChoice*>(processor.getState().apvts.getParameter(parameterID)))
@@ -690,6 +719,8 @@ void PluginEditor::showViewMenu()
     menu.addItem("Small", [this] { setBaseSize(smallWidth, smallHeight); });
     menu.addItem("Medium", [this] { setBaseSize(editorWidth, editorHeight); });
     menu.addItem("Large", [this] { setBaseSize(largeWidth, largeHeight); });
+    const bool showHints = hintsEnabled();
+    menu.addItem("Help hints", true, showHints, [this, showHints] { setHintsEnabled(! showHints); });
     const bool full = processor.getState().isFullScreen();
     menu.addItem("Full screen", true, full, [this, full] { setToggle(ParameterIDs::fullScreen, ! full); });
 
