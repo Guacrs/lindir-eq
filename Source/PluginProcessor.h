@@ -6,6 +6,7 @@
 #include "DSP/LevelMeter.h"
 #include "DSP/SignalPath.h"
 #include "DSP/SpectrumTap.h"
+#include "State/CompareSlots.h"
 #include "State/ParameterHistory.h"
 #include "State/PluginState.h"
 
@@ -58,6 +59,7 @@ public:
     const SpectrumTap& getSpectrum() const noexcept { return spectrum; }
 
     ParameterHistory& getHistory() noexcept { return history; }
+    CompareSlots& getCompare() noexcept { return compare; }
 
     // Transport state from the last processed block. Undo uses it to tell
     // playback automation apart from edits.
@@ -73,6 +75,7 @@ private:
 
     PluginState state;
     ParameterHistory history;
+    CompareSlots compare;
     std::atomic<bool> hostPlaying { false };
     SignalPath signalPath;
     SpectrumTap spectrum;
