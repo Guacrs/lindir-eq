@@ -4,7 +4,7 @@
 #pragma once
 
 #include "DSP/LevelMeter.h"
-#include "DSP/SignalPath.h"
+#include "DSP/MultiPath.h"
 #include "DSP/SpectrumTap.h"
 #include "State/ActiveBandLink.h"
 #include "State/CompareSlots.h"
@@ -119,7 +119,7 @@ private:
     mutable juce::SpinLock trackLock;
     PublishTimer publisher;
     std::atomic<bool> hostPlaying { false };
-    SignalPath signalPath;
+    MultiPath signalPath;
     SpectrumTap spectrum;
     LevelMeter meter;
 

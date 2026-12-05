@@ -59,6 +59,7 @@ private:
         std::atomic<float>* release = nullptr;
         std::atomic<float>* trigger = nullptr;
         std::atomic<float>* spectral = nullptr;
+        std::atomic<float>* channels = nullptr;
     };
 
     std::atomic<float>* outputGainDb = nullptr;

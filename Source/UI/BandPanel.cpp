@@ -94,6 +94,7 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     addAndMakeVisible(typeBox);
     addAndMakeVisible(slopeBox);
     addAndMakeVisible(placementBox);
+    addChildComponent(routeBox);
     addAndMakeVisible(triggerBox);
     placementBox.onChange = [this]
     {
@@ -130,6 +131,7 @@ BandPanel::BandPanel(LindirEQAudioProcessor& processorIn)
     typeBox.setTooltip(hints::bandType);
     slopeBox.setTooltip(hints::bandSlope);
     placementBox.setTooltip(hints::bandPlacement);
+    routeBox.setTooltip(hints::bandChannels);
     triggerBox.setTooltip(hints::bandTrigger);
     frequencySlider.setTooltip(hints::bandFrequency);
     gainSlider.setTooltip(hints::bandGain);
@@ -164,6 +166,8 @@ void BandPanel::clearAttachments()
     typeBox.clear();
     slopeBox.clear();
     placementBox.clear();
+    routeAttachment.reset();
+    routeBox.clear();
     triggerBox.clear();
 }
 
@@ -174,6 +178,9 @@ void BandPanel::bind(int index)
     typeBox.addItemList(eqTypeNameList(), 1);
     slopeBox.addItemList(slopeNameList(), 1);
     placementBox.addItemList(stereoPlacementNameList(), 1);
+
+    for (int route = 0; route < channelRouteCount; ++route)
+        routeBox.addItem(channelRouteNames[route], route + 1);
     juce::StringArray triggers;
 
     for (int choice = 0; choice < triggerChoiceCount; ++choice)
@@ -188,6 +195,8 @@ void BandPanel::bind(int index)
         apvts, ParameterIDs::bandId(index, ParameterIDs::slope), slopeBox);
     placementAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::stereo), placementBox);
+    routeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, ParameterIDs::bandId(index, ParameterIDs::channels), routeBox);
     triggerAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, ParameterIDs::bandId(index, ParameterIDs::trigger), triggerBox);
     frequencyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
@@ -410,7 +419,18 @@ void BandPanel::resized()
     selectors.removeFromLeft(6);
     slopeBox.setBounds(selectors.reduced(0, 1));
     area.removeFromTop(3);
-    placementBox.setBounds(area.removeFromTop(24).reduced(0, 1));
+    // On a surround bus the band also picks its speakers.
+    auto placementRow = area.removeFromTop(24);
+    const bool surround = processor.getTotalNumOutputChannels() > 2;
+    routeBox.setVisible(surround);
+
+    if (surround)
+    {
+        routeBox.setBounds(placementRow.removeFromRight(placementRow.getWidth() / 2).reduced(0, 1));
+        placementRow.removeFromRight(6);
+    }
+
+    placementBox.setBounds(placementRow.reduced(0, 1));
     area.removeFromTop(3);
 
     auto captions = area.removeFromTop(14);

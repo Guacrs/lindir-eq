@@ -27,10 +27,11 @@ Shipped:
 - v0.9.0-a1 character modes: Clean, Gentle, and Warm, oversampled, Clean by default
 - v0.9.0-a2 EQ Sketch: draw a curve on the plot and it becomes bands
 - v0.9.0-a3 instance list: other Lindir instances' curves overlaid here, and their spectra as match references
+- v0.9.0 surround up to 7.1.4 with a channel route per band
 
 Planned:
 
 - optional auto threshold for a dynamic band
-- v0.9.0 multichannel layouts up to 7.1.4
+- per-channel metering on surround tracks
 
 Audio Unit only. No other plug-in formats, and no extra control surfaces.

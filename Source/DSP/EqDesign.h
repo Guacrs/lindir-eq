@@ -113,6 +113,9 @@ struct BandTarget
     bool solo = false;
     StereoPlacement placement = StereoPlacement::stereo;
     DynamicTarget dynamic;
+    // Which surround channels the band plays on, as a ChannelRoute index.
+    // 0 is All. MultiPath applies it; the stages below never see it.
+    int channelRoute = 0;
 };
 
 // Band-pass audition is wide enough to hear the band's region and narrow

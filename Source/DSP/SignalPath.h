@@ -101,6 +101,7 @@ public:
     }
 
     bool spectralActive() const noexcept { return spectral.isActive(); }
+    void setSpectralForced(bool force) noexcept { spectral.setForceActive(force); }
 
     void setCharacter(Character newCharacter) noexcept { character.setCharacter(newCharacter); }
 

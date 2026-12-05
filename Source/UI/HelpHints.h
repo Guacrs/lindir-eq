@@ -26,6 +26,7 @@ inline constexpr const char* meter = "Output level with peak hold. Click to clea
 inline constexpr const char* bandType = "Filter shape";
 inline constexpr const char* bandSlope = "Steepness of a cut, in dB per octave";
 inline constexpr const char* bandPlacement = "Which part of the signal this band processes: stereo, left, right, mid, or side";
+inline constexpr const char* bandChannels = "Which surround speakers this band plays on. Only shown on a surround track";
 inline constexpr const char* bandFrequency = "Centre or corner frequency";
 inline constexpr const char* bandGain = "Boost or cut";
 inline constexpr const char* bandQ = "Width. Higher is narrower";

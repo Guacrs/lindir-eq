@@ -55,6 +55,15 @@ public:
     void setGainScale(float scale) noexcept { gainScale = scale; }
     void setBand(int index, const BandTarget& target) noexcept;
 
+    // On a surround bus every channel group must share one latency, so a
+    // group with no spectral band of its own is kept running (as a pure
+    // delay) while any other group needs the stage.
+    void setForceActive(bool force) noexcept
+    {
+        forced = force;
+        refreshActive();
+    }
+
     // True when at least one band is in spectral mode and can move.
     bool isActive() const noexcept { return active; }
     int latencySamples() const noexcept { return active ? frameSize : 0; }
@@ -111,6 +120,7 @@ private:
     bool prepared = false;
     bool active = false;
     bool wasActive = false;
+    bool forced = false;
 
     std::vector<float> window;
     // Per channel: the last frame of input, the overlap-add accumulator,
