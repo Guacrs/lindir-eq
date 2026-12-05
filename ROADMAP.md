@@ -13,11 +13,12 @@ Shipped:
 - v0.5.0-a1 per-band dynamic gain on bells and shelves: threshold, signed range, attack, and release, triggered from the band input
 - v0.5.0-a2 external sidechain input, per-band internal or external trigger, the detector filtered to the band region, and a sidechain spectrum trace
 - v0.5.0 live dynamic display: a shaded range, a lock-free gain trace, a range handle, and a node indicator
+- v0.6.0-a1 processing modes: Zero Latency (the minimum-phase path, no reported delay) and Natural Phase (one all-pass plus a short delay, latency reported to the host)
 
 Planned:
 
 - optional auto threshold for a dynamic band
-- v0.6.0 phase modes: zero latency minimum phase, natural phase, and linear phase with a quality choice. Latency is reported to the host and updated when it changes
+- v0.6.0 phase modes continued: linear phase with a quality choice. Latency is reported to the host and updated when it changes
 - v0.7.0 auto gain, a large output meter with a peak readout, undo and redo, A/B compare, MIDI learn including control of the active band, help hints, smoothed parameter interpolation, and preset save and load
 - v0.8.0 spectral dynamics, EQ match against the external sidechain or a saved reference spectrum, and collision detection with the sidechain
 - v0.9.0 character modes with gentle and warm saturation, drawing a curve that is fit with bands, a list of other Lindir instances in the session through shared memory, and multichannel layouts up to 7.1.4

@@ -29,6 +29,7 @@ public:
     bool isFullScreen() const noexcept;
     AnalyzerMode getAnalyzerMode() const noexcept;
     bool isSidechainTraceEnabled() const noexcept;
+    ProcessingMode getProcessingMode() const noexcept;
     BandTarget bandTarget(int index) const noexcept;
 
     juce::ValueTree copyState();
@@ -65,6 +66,7 @@ private:
     std::atomic<float>* noteSnap = nullptr;
     std::atomic<float>* uiScale = nullptr;
     std::atomic<float>* fullScreen = nullptr;
+    std::atomic<float>* processingMode = nullptr;
     BandParameters bands[maxBands] {};
 };
 

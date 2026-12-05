@@ -124,6 +124,7 @@ struct Preset
     juce::String fileName;
     float outputGainDb = 0.0f;
     bool bypass = false;
+    juce::String processingMode { "Zero Latency" };
     juce::Array<PreviewBand> bands;
     juce::Array<ResponseCheck> responseChecks;
     SidechainSource sidechain;
@@ -163,6 +164,10 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
         preset.fileName = safeFileName(preset.name);
         preset.outputGainDb = static_cast<float>(static_cast<double>(item.getProperty("outputGainDb", 0.0)));
         preset.bypass = static_cast<bool>(item.getProperty("bypass", false));
+        preset.processingMode = item.getProperty("processingMode", "Zero Latency").toString();
+
+        if (lindir::processingModeIndex(preset.processingMode) < 0)
+            return fail(preset.name + " has an unknown processing mode \"" + preset.processingMode + "\"");
 
         const auto* bands = item.getProperty("bands", juce::var()).getArray();
 
@@ -472,6 +477,28 @@ int setOutputGain(juce::AudioPluginInstance& instance, float decibels)
     if (std::abs(confirmed - decibels) > 0.05f)
         return fail("Output Gain did not take the requested value");
 
+    return 0;
+}
+
+int setProcessingMode(juce::AudioPluginInstance& instance, const juce::String& modeName)
+{
+    auto* parameter = findParameter(instance, "Processing Mode");
+
+    if (parameter == nullptr)
+        return fail("Hosted Audio Unit has no Processing Mode parameter");
+
+    const int index = lindir::processingModeIndex(modeName);
+
+    if (index < 0)
+        return fail("Unknown processing mode \"" + modeName + "\"");
+
+    parameter->setValueNotifyingHost(lindir::normalisedIndex(index, lindir::selectableProcessingModeCount));
+    const juce::String text = parameter->getCurrentValueAsText();
+
+    if (! text.equalsIgnoreCase(lindir::processingModeNames[index]))
+        return fail("Processing Mode reads \"" + text + "\"");
+
+    logLine("  Processing Mode reads " + text);
     return 0;
 }
 
@@ -1210,6 +1237,9 @@ int main(int argc, char* argv[])
 
         if (const int gainStatus = setOutputGain(*instance, preset.outputGainDb))
             return gainStatus;
+
+        if (const int modeStatus = setProcessingMode(*instance, preset.processingMode))
+            return modeStatus;
 
         if (const int bypassStatus = setBypass(*instance, preset.bypass))
             return bypassStatus;

@@ -63,6 +63,7 @@ private:
     juce::TextButton snapButton;
     juce::TextButton fullButton;
     juce::TextButton phaseButton;
+    juce::ComboBox modeBox;
     juce::TextButton smallButton;
     juce::TextButton mediumButton;
     juce::TextButton largeButton;
@@ -79,6 +80,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> snapAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fullAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> phaseAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainScaleAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;

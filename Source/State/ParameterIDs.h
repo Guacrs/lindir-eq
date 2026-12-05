@@ -16,8 +16,8 @@ namespace lindir
 // meaning changes. Per-band ids are bNN.<field> with NN in 01..24.
 // bNN.stereo is the placement. bNN.dynamics is the dynamic-gain enable.
 // bNN.trigger chooses the detector source: internal band input, or the
-// external sidechain. bNN.phase is still unused so a later stage can add it
-// without renumbering.
+// external sidechain. processingMode is the global phase mode. bNN.phase is
+// still unused so a later per-band phase control can be added without renumbering.
 namespace ParameterIDs
 {
 inline constexpr const char* outputGain = "outputGain";
@@ -44,6 +44,7 @@ inline constexpr const char* displayRange = "displayRange";
 inline constexpr const char* noteSnap = "noteSnap";
 inline constexpr const char* uiScale = "uiScale";
 inline constexpr const char* fullScreen = "fullScreen";
+inline constexpr const char* processingMode = "processingMode";
 
 inline juce::String bandId(int index, const char* field)
 {
@@ -51,10 +52,49 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 7;
+inline constexpr int stateSchemaVersion = 8;
 
 inline constexpr const char* triggerNames[] = { "Internal", "External" };
 inline constexpr int triggerChoiceCount = 2;
+
+// Global phase mode. Linear phase is reserved for stage 6b so the value does
+// not have to be renumbered later. It is not a parameter choice until then.
+enum class ProcessingMode
+{
+    zeroLatency = 0,
+    naturalPhase,
+    linearPhase,
+    count
+};
+
+inline constexpr int processingModeCount = static_cast<int>(ProcessingMode::count);
+inline constexpr int selectableProcessingModeCount = 2;
+
+inline constexpr const char* processingModeNames[] = {
+    "Zero Latency",
+    "Natural Phase",
+    "Linear Phase"
+};
+
+inline int processingModeIndex(const juce::String& name)
+{
+    const auto trimmed = name.trim();
+
+    if (trimmed.isEmpty())
+        return static_cast<int>(ProcessingMode::zeroLatency);
+
+    for (int index = 0; index < selectableProcessingModeCount; ++index)
+        if (trimmed.equalsIgnoreCase(processingModeNames[index]))
+            return index;
+
+    if (trimmed.equalsIgnoreCase("zero") || trimmed.equalsIgnoreCase("zerolatency"))
+        return static_cast<int>(ProcessingMode::zeroLatency);
+
+    if (trimmed.equalsIgnoreCase("natural"))
+        return static_cast<int>(ProcessingMode::naturalPhase);
+
+    return -1;
+}
 
 inline constexpr const char* stereoPlacementNames[] = { "Stereo", "Left", "Right", "Mid", "Side" };
 

@@ -22,11 +22,12 @@ void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
 {
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
+    signalPath.setProcessingMode(state.getProcessingMode(), true);
     syncBands(false);
-    signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb());
+    signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb(), state.getProcessingMode());
     signalPath.snapPhase();
     spectrum.prepare(sampleRate);
-    setLatencySamples(0);
+    setLatencySamples(signalPath.latencySamples());
 }
 
 void LindirEQAudioProcessor::releaseResources()
@@ -91,20 +92,26 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
+    signalPath.setProcessingMode(state.getProcessingMode(), false);
     syncOutputGain(false);
     syncBands(false);
+
+    if (getLatencySamples() != signalPath.latencySamples())
+        setLatencySamples(signalPath.latencySamples());
 
     const bool capture = spectrum.isCapturing();
 
     if (state.isBypassed())
     {
-        // Reported latency is zero, so bypass leaves the input buffer untouched.
+        // Zero Latency leaves the buffer untouched. Natural Phase delays the
+        // dry signal by the latency the host is already compensating.
         signalPath.snapOutputGain();
 
         if (capture)
             spectrum.pushDry(main);
 
         signalPath.silenceDynamicMeter();
+        signalPath.processBypassed(main);
         return;
     }
 
@@ -173,9 +180,13 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     state.replaceState(juce::ValueTree::fromXml(*xml));
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
+    signalPath.setProcessingMode(state.getProcessingMode(), true);
     signalPath.snapPhase();
     syncOutputGain(true);
     syncBands(true);
+
+    if (getLatencySamples() != signalPath.latencySamples())
+        setLatencySamples(signalPath.latencySamples());
 
     if (auto* editor = dynamic_cast<PluginEditor*>(getActiveEditor()))
         editor->applySavedSize();
