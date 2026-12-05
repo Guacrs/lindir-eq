@@ -23,6 +23,7 @@ void LindirEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), true);
+    signalPath.setLinearQuality(state.getLinearQuality(), true);
     syncBands(false);
     signalPath.prepare(sampleRate, samplesPerBlock, state.getOutputGainDb(), state.getProcessingMode());
     signalPath.snapPhase();
@@ -93,6 +94,7 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), false);
+    signalPath.setLinearQuality(state.getLinearQuality(), false);
     syncOutputGain(false);
     syncBands(false);
 
@@ -103,8 +105,8 @@ void LindirEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
     if (state.isBypassed())
     {
-        // Zero Latency leaves the buffer untouched. Natural Phase delays the
-        // dry signal by the latency the host is already compensating.
+        // Zero Latency leaves the buffer untouched. Natural Phase and Linear
+        // Phase delay the dry signal by the latency the host is compensating.
         signalPath.snapOutputGain();
 
         if (capture)
@@ -153,7 +155,18 @@ const juce::String LindirEQAudioProcessor::getName() const
 bool LindirEQAudioProcessor::acceptsMidi() const { return false; }
 bool LindirEQAudioProcessor::producesMidi() const { return false; }
 bool LindirEQAudioProcessor::isMidiEffect() const { return false; }
-double LindirEQAudioProcessor::getTailLengthSeconds() const { return 0.0; }
+double LindirEQAudioProcessor::getTailLengthSeconds() const
+{
+    const double rate = getSampleRate();
+    const int latency = getLatencySamples();
+
+    if (rate < 1000.0 || latency <= 0)
+        return 0.0;
+
+    // The symmetric FIR rings for as long as the reported delay after the
+    // host has already accounted for that delay.
+    return static_cast<double>(latency) / rate;
+}
 
 int LindirEQAudioProcessor::getNumPrograms() { return 1; }
 int LindirEQAudioProcessor::getCurrentProgram() { return 0; }
@@ -181,6 +194,7 @@ void LindirEQAudioProcessor::setStateInformation(const void* data, int sizeInByt
     signalPath.setGainScale(state.getGainScale());
     signalPath.setPhaseInvert(state.isPhaseInverted());
     signalPath.setProcessingMode(state.getProcessingMode(), true);
+    signalPath.setLinearQuality(state.getLinearQuality(), true);
     signalPath.snapPhase();
     syncOutputGain(true);
     syncBands(true);

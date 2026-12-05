@@ -35,6 +35,7 @@ add_library(LindirEQCore STATIC
     Source/DSP/OutputGain.cpp
     Source/DSP/DynamicGain.cpp
     Source/DSP/NaturalPhase.cpp
+    Source/DSP/LinearPhase.cpp
     Source/DSP/EqBank.cpp
     Source/DSP/SpectrumTap.cpp
     Source/State/PluginState.cpp

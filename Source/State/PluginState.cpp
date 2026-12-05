@@ -20,6 +20,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     uiScale = apvts.getRawParameterValue(ParameterIDs::uiScale);
     fullScreen = apvts.getRawParameterValue(ParameterIDs::fullScreen);
     processingMode = apvts.getRawParameterValue(ParameterIDs::processingMode);
+    linearQuality = apvts.getRawParameterValue(ParameterIDs::linearQuality);
 
     for (int index = 0; index < maxBands; ++index)
     {
@@ -121,10 +122,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         processingNames.add(processingModeNames[index]);
 
     parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID { ParameterIDs::processingMode, 1 },
+        juce::ParameterID { ParameterIDs::processingMode, 2 },
         "Processing Mode",
         processingNames,
         static_cast<int>(ProcessingMode::zeroLatency)));
+
+    juce::StringArray qualityNames;
+
+    for (int index = 0; index < linearQualityCount; ++index)
+        qualityNames.add(linearQualityNames[index]);
+
+    parameters.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParameterIDs::linearQuality, 1 },
+        "Linear Quality",
+        qualityNames,
+        static_cast<int>(linearQualityDefault)));
 
     const auto frequencyRange = juce::NormalisableRange<float> {
         minimumFrequencyHz,
@@ -390,6 +402,15 @@ ProcessingMode PluginState::getProcessingMode() const noexcept
     return static_cast<ProcessingMode>(index);
 }
 
+LinearQuality PluginState::getLinearQuality() const noexcept
+{
+    if (linearQuality == nullptr)
+        return linearQualityDefault;
+
+    const int index = juce::jlimit(0, linearQualityCount - 1, juce::roundToInt(linearQuality->load()));
+    return static_cast<LinearQuality>(index);
+}
+
 bool PluginState::isBypassed() const noexcept
 {
     return bypass != nullptr && bypass->load() >= 0.5f;
@@ -404,7 +425,25 @@ juce::ValueTree PluginState::copyState()
 
 void PluginState::replaceState(const juce::ValueTree& state)
 {
+    // v0.6.0-a1 stored processingMode with two choices, so Natural Phase was
+    // the normalised value 1. With three choices that same number is Linear
+    // Phase. Remap before the new range is applied.
+    const int schema = static_cast<int>(state.getProperty("schemaVersion", 0));
+    const auto legacyMode = state.getChildWithProperty("id", ParameterIDs::processingMode);
+    const bool remapMode = schema < 9 && legacyMode.isValid();
+    const float legacyNormalised = remapMode ? static_cast<float>(legacyMode.getProperty("value", 0.0f)) : 0.0f;
+
     apvts.replaceState(state);
+
+    if (remapMode)
+    {
+        if (auto* parameter = apvts.getParameter(ParameterIDs::processingMode))
+        {
+            const int index = legacyNormalised >= 0.5f ? static_cast<int>(ProcessingMode::naturalPhase)
+                                                       : static_cast<int>(ProcessingMode::zeroLatency);
+            parameter->setValueNotifyingHost(normalisedIndex(index, selectableProcessingModeCount));
+        }
+    }
 
     // A session from before a parameter existed has no child for it.
     // Missing parameters go back to their defaults so a later save does not
@@ -413,6 +452,17 @@ void PluginState::replaceState(const juce::ValueTree& state)
     if (! state.getChildWithProperty("id", ParameterIDs::processingMode).isValid())
     {
         if (auto* parameter = apvts.getParameter(ParameterIDs::processingMode))
+        {
+            const float fallback = parameter->getDefaultValue();
+
+            if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
+                parameter->setValueNotifyingHost(fallback);
+        }
+    }
+
+    if (! state.getChildWithProperty("id", ParameterIDs::linearQuality).isValid())
+    {
+        if (auto* parameter = apvts.getParameter(ParameterIDs::linearQuality))
         {
             const float fallback = parameter->getDefaultValue();
 

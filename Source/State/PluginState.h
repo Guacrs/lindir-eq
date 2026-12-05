@@ -30,6 +30,7 @@ public:
     AnalyzerMode getAnalyzerMode() const noexcept;
     bool isSidechainTraceEnabled() const noexcept;
     ProcessingMode getProcessingMode() const noexcept;
+    LinearQuality getLinearQuality() const noexcept;
     BandTarget bandTarget(int index) const noexcept;
 
     juce::ValueTree copyState();
@@ -67,6 +68,7 @@ private:
     std::atomic<float>* uiScale = nullptr;
     std::atomic<float>* fullScreen = nullptr;
     std::atomic<float>* processingMode = nullptr;
+    std::atomic<float>* linearQuality = nullptr;
     BandParameters bands[maxBands] {};
 };
 

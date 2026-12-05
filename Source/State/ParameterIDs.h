@@ -16,8 +16,9 @@ namespace lindir
 // meaning changes. Per-band ids are bNN.<field> with NN in 01..24.
 // bNN.stereo is the placement. bNN.dynamics is the dynamic-gain enable.
 // bNN.trigger chooses the detector source: internal band input, or the
-// external sidechain. processingMode is the global phase mode. bNN.phase is
-// still unused so a later per-band phase control can be added without renumbering.
+// external sidechain. processingMode is the global phase mode. linearQuality
+// is the Linear Phase FIR length. bNN.phase is still unused so a later
+// per-band phase control can be added without renumbering.
 namespace ParameterIDs
 {
 inline constexpr const char* outputGain = "outputGain";
@@ -45,6 +46,7 @@ inline constexpr const char* noteSnap = "noteSnap";
 inline constexpr const char* uiScale = "uiScale";
 inline constexpr const char* fullScreen = "fullScreen";
 inline constexpr const char* processingMode = "processingMode";
+inline constexpr const char* linearQuality = "linearQuality";
 
 inline juce::String bandId(int index, const char* field)
 {
@@ -52,13 +54,13 @@ inline juce::String bandId(int index, const char* field)
 }
 } // namespace ParameterIDs
 
-inline constexpr int stateSchemaVersion = 8;
+inline constexpr int stateSchemaVersion = 9;
 
 inline constexpr const char* triggerNames[] = { "Internal", "External" };
 inline constexpr int triggerChoiceCount = 2;
 
-// Global phase mode. Linear phase is reserved for stage 6b so the value does
-// not have to be renumbered later. It is not a parameter choice until then.
+// Global phase mode. The integer values stay put so a saved session does not
+// renumber when a later mode is added.
 enum class ProcessingMode
 {
     zeroLatency = 0,
@@ -68,13 +70,80 @@ enum class ProcessingMode
 };
 
 inline constexpr int processingModeCount = static_cast<int>(ProcessingMode::count);
-inline constexpr int selectableProcessingModeCount = 2;
+inline constexpr int selectableProcessingModeCount = 3;
 
 inline constexpr const char* processingModeNames[] = {
     "Zero Latency",
     "Natural Phase",
     "Linear Phase"
 };
+
+// Linear Phase quality. A finer step uses a longer symmetric FIR, a tighter
+// frequency grid, and a larger delay. The names are latency versus resolution,
+// not a loudness or slope control.
+enum class LinearQuality
+{
+    coarse = 0,
+    even,
+    fine,
+    count
+};
+
+inline constexpr int linearQualityCount = static_cast<int>(LinearQuality::count);
+inline constexpr LinearQuality linearQualityDefault = LinearQuality::even;
+
+inline constexpr const char* linearQualityNames[] = {
+    "Coarse",
+    "Even",
+    "Fine"
+};
+
+// FIR order at 48 kHz. Latency is half the length, which is where the
+// symmetric impulse sits. 44.1 kHz keeps these orders. Each doubling of the
+// rate adds one order so the delay in milliseconds, and the bin spacing in
+// Hz, stay put.
+// Coarse: 2048 taps, 1024 samples, 23.44 Hz at 48 kHz.
+// Even:   8192 taps, 4096 samples, 5.86 Hz.
+// Fine:   16384 taps, 8192 samples, 2.93 Hz.
+inline int linearPhaseFftOrder(LinearQuality quality, double sampleRate) noexcept
+{
+    const int base[] = { 11, 13, 14 };
+    const int index = std::max(0, std::min(linearQualityCount - 1, static_cast<int>(quality)));
+    int shift = 0;
+    double ratio = sampleRate > 1000.0 ? sampleRate / 48000.0 : 1.0;
+
+    while (ratio >= 1.5 && shift < 4)
+    {
+        ratio *= 0.5;
+        ++shift;
+    }
+
+    return std::max(8, std::min(16, base[index] + shift));
+}
+
+inline int linearPhaseFirLength(LinearQuality quality, double sampleRate) noexcept
+{
+    return 1 << linearPhaseFftOrder(quality, sampleRate);
+}
+
+inline int linearPhaseLatencySamples(LinearQuality quality, double sampleRate) noexcept
+{
+    return linearPhaseFirLength(quality, sampleRate) / 2;
+}
+
+inline int linearQualityIndex(const juce::String& name)
+{
+    const auto trimmed = name.trim();
+
+    if (trimmed.isEmpty())
+        return static_cast<int>(linearQualityDefault);
+
+    for (int index = 0; index < linearQualityCount; ++index)
+        if (trimmed.equalsIgnoreCase(linearQualityNames[index]))
+            return index;
+
+    return -1;
+}
 
 inline int processingModeIndex(const juce::String& name)
 {
@@ -92,6 +161,9 @@ inline int processingModeIndex(const juce::String& name)
 
     if (trimmed.equalsIgnoreCase("natural"))
         return static_cast<int>(ProcessingMode::naturalPhase);
+
+    if (trimmed.equalsIgnoreCase("linear") || trimmed.equalsIgnoreCase("linearphase"))
+        return static_cast<int>(ProcessingMode::linearPhase);
 
     return -1;
 }
