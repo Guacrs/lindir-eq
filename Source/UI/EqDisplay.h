@@ -11,7 +11,8 @@
 namespace lindir
 {
 
-class EqDisplay : public juce::Component
+class EqDisplay : public juce::Component,
+                  public juce::TooltipClient
 {
 public:
     explicit EqDisplay(LindirEQAudioProcessor&);
@@ -43,6 +44,10 @@ public:
     void mouseUp(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    // Context hint for what is under the pointer.
+    juce::String getTooltip() override;
+    juce::String hintAt(juce::Point<float> position);
 
 private:
     GraphMap mapFor(juce::Rectangle<float> bounds) const;

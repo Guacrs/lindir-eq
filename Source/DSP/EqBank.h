@@ -21,6 +21,12 @@ class EqBank
 {
 public:
     void prepare(double sampleRate, int samplesPerBlock);
+
+    // True while a band is fading out or back in around a discrete change.
+    bool isSwitching(int index) const noexcept
+    {
+        return index >= 0 && index < maxBands && (bands[index].pending || bands[index].duck < 1.0f);
+    }
     void reset() noexcept;
     void setTarget(int index, const BandTarget& target) noexcept;
     void setGainScale(float scale) noexcept
@@ -50,6 +56,9 @@ public:
 private:
     static constexpr int maxChannels = 2;
     static constexpr double smoothSeconds = 0.01;
+    // A type, slope, or placement change cannot be slewed. The band fades to
+    // dry over this time, switches while silent, and fades back in.
+    static constexpr double switchFadeSeconds = 0.005;
 
     struct Smoother
     {
@@ -109,11 +118,18 @@ private:
         float svf2[maxChannels][maxSvfSections] {};
         float pole[maxChannels][maxPoleSections] {};
         float dynamicDb = 0.0f;
+        // Linear duck for discrete changes. 1 is the band fully in.
+        float duck = 1.0f;
+        bool pending = false;
+        EqType pendingType = EqType::bell;
+        int pendingSlope = 0;
+        StereoPlacement pendingPlacement = StereoPlacement::stereo;
         bool transparent = true;
         bool designDirty = true;
         bool stateSilent = true;
 
         void clearState() noexcept;
+        void applyPending() noexcept;
         void redesign(double sampleRate) noexcept;
         float processSample(float input, int channel) noexcept;
     };
@@ -125,6 +141,7 @@ private:
     std::atomic<float> dynamicMeter[maxBands] {};
     float gainScale = 1.0f;
     double sampleRate = 48000.0;
+    float duckStep = 1.0f;
     bool prepared = false;
     int activeSolo = -1;
     bool auditionDirty = true;

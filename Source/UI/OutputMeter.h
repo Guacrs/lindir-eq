@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "HelpHints.h"
+
 #include "UiPalette.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -24,10 +26,10 @@ public:
     {
         autoButton.setClickingTogglesState(true);
         autoButton.setButtonText("Auto");
-        autoButton.setTooltip("Auto gain. Smooth makeup before the output gain, from the EQ curve. Off keeps the previous level.");
+        autoButton.setTooltip(hints::autoGain);
         addAndMakeVisible(autoButton);
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        setTooltip("Output level. Click to reset the peak hold.");
+        setTooltip(hints::meter);
     }
 
     juce::TextButton autoButton;

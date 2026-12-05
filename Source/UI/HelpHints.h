@@ -1,0 +1,46 @@
+// Copyright (c) 2026 Guacrs
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+// Hover hints for every control. They show after a short pause while
+// "Help hints" is on in the View menu, which is the default.
+namespace lindir::hints
+{
+inline constexpr const char* mode = "Processing mode. Zero Latency adds no delay. Natural Phase and Linear Phase report their delay to the host";
+inline constexpr const char* quality = "Linear Phase quality. Finer is a longer filter and more latency";
+inline constexpr const char* analyzer = "Spectrum analyzer: off, before the EQ, after it, or both";
+inline constexpr const char* sidechain = "Show the sidechain spectrum when a sidechain input is connected";
+inline constexpr const char* view = "Plot range, note snap, help hints, window scale and size";
+inline constexpr const char* invert = "Flip the polarity of the output";
+inline constexpr const char* undo = "Undo (Cmd-Z)";
+inline constexpr const char* redo = "Redo (Shift-Cmd-Z)";
+inline constexpr const char* compare = "Switch between the A and B states";
+inline constexpr const char* presets = "Load, save, and manage presets";
+inline constexpr const char* gainScale = "Gain scale: multiplies every band's gain. 100% is as drawn, 0% flattens, 200% doubles";
+inline constexpr const char* output = "Output gain, after the EQ and auto gain";
+inline constexpr const char* bypass = "Bypass the whole EQ. Same switch as the host's bypass";
+inline constexpr const char* autoGain = "Auto gain: keeps the loudness of the static curve level with the input";
+inline constexpr const char* meter = "Output level with peak hold. Click to clear the hold";
+
+inline constexpr const char* bandType = "Filter shape";
+inline constexpr const char* bandSlope = "Steepness of a cut, in dB per octave";
+inline constexpr const char* bandPlacement = "Which part of the signal this band processes: stereo, left, right, mid, or side";
+inline constexpr const char* bandFrequency = "Centre or corner frequency";
+inline constexpr const char* bandGain = "Boost or cut";
+inline constexpr const char* bandQ = "Width. Higher is narrower";
+inline constexpr const char* bandDynamic = "Dynamic gain: the band moves by up to the range when its region crosses the threshold";
+inline constexpr const char* bandThreshold = "Level at which dynamic gain starts to act";
+inline constexpr const char* bandRange = "How far dynamic gain can move the band. Negative cuts, positive boosts";
+inline constexpr const char* bandAttack = "How fast dynamic gain responds";
+inline constexpr const char* bandRelease = "How fast dynamic gain lets go";
+inline constexpr const char* bandTrigger = "What dynamic gain listens to: this band's own input, or the sidechain";
+inline constexpr const char* bandBypass = "Turn this band off without deleting it";
+inline constexpr const char* bandSolo = "Listen to just this band's region";
+inline constexpr const char* bandDelete = "Delete this band";
+
+inline constexpr const char* plotEmpty = "Click to add a band. Shift-drag to select several. Click near the spectrum to grab a peak";
+inline constexpr const char* plotNode = "Drag to move. Scroll or Cmd-drag for Q, Shift for fine. Option-click resets. Double-click to type. Right-click for more";
+inline constexpr const char* plotRangeHandle = "Drag up or down to set the dynamic range";
+inline constexpr const char* plotPiano = "Note strip. Turn on Snap to notes in the View menu to snap frequencies to notes";
+} // namespace lindir::hints
