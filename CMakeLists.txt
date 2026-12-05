@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
 endif()
 
 project(LindirEQ
-    VERSION 0.6.0
+    VERSION 0.7.0
     DESCRIPTION "Lindir EQ"
     LANGUAGES C CXX)
 
@@ -33,6 +33,7 @@ FetchContent_MakeAvailable(Catch2)
 
 add_library(LindirEQCore STATIC
     Source/DSP/OutputGain.cpp
+    Source/DSP/AutoGain.cpp
     Source/DSP/DynamicGain.cpp
     Source/DSP/NaturalPhase.cpp
     Source/DSP/LinearPhase.cpp
@@ -154,7 +155,7 @@ target_link_libraries(LindirScreenshot
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
-add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp tests/PhaseTests.cpp)
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp tests/PhaseTests.cpp tests/AutoGainTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE

@@ -10,6 +10,7 @@ PluginState::PluginState(juce::AudioProcessor& processor)
     : apvts(processor, nullptr, "LindirEQ", createParameterLayout())
 {
     outputGainDb = apvts.getRawParameterValue(ParameterIDs::outputGain);
+    autoGain = apvts.getRawParameterValue(ParameterIDs::autoGain);
     bypass = apvts.getRawParameterValue(ParameterIDs::bypass);
     analyzer = apvts.getRawParameterValue(ParameterIDs::analyzer);
     sidechainTrace = apvts.getRawParameterValue(ParameterIDs::sidechainTrace);
@@ -51,6 +52,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PluginState::createParameter
         juce::NormalisableRange<float> { -24.0f, 24.0f },
         0.0f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+    parameters.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID { ParameterIDs::autoGain, 1 },
+        "Auto Gain",
+        false));
 
     parameters.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { ParameterIDs::bypass, 1 },
@@ -354,6 +360,11 @@ float PluginState::getOutputGainDb() const noexcept
     return outputGainDb != nullptr ? outputGainDb->load() : 0.0f;
 }
 
+bool PluginState::isAutoGainEnabled() const noexcept
+{
+    return autoGain != nullptr && autoGain->load() >= 0.5f;
+}
+
 bool PluginState::isPhaseInverted() const noexcept
 {
     return phaseInvert != nullptr && phaseInvert->load() >= 0.5f;
@@ -502,6 +513,19 @@ void PluginState::replaceState(const juce::ValueTree& state)
     if (! state.getChildWithProperty("id", ParameterIDs::sidechainTrace).isValid())
     {
         if (auto* parameter = apvts.getParameter(ParameterIDs::sidechainTrace))
+        {
+            const float fallback = parameter->getDefaultValue();
+
+            if (std::abs(parameter->getValue() - fallback) > 1.0e-6f)
+                parameter->setValueNotifyingHost(fallback);
+        }
+    }
+
+    // Sessions saved before auto gain have no child. Missing means off, so an
+    // instance that had it enabled does not keep compensating an old curve.
+    if (! state.getChildWithProperty("id", ParameterIDs::autoGain).isValid())
+    {
+        if (auto* parameter = apvts.getParameter(ParameterIDs::autoGain))
         {
             const float fallback = parameter->getDefaultValue();
 

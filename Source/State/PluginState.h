@@ -20,6 +20,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     float getOutputGainDb() const noexcept;
+    bool isAutoGainEnabled() const noexcept;
     bool isBypassed() const noexcept;
     bool isPhaseInverted() const noexcept;
     float getGainScale() const noexcept;
@@ -58,6 +59,7 @@ private:
     };
 
     std::atomic<float>* outputGainDb = nullptr;
+    std::atomic<float>* autoGain = nullptr;
     std::atomic<float>* bypass = nullptr;
     std::atomic<float>* analyzer = nullptr;
     std::atomic<float>* sidechainTrace = nullptr;

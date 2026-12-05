@@ -124,6 +124,7 @@ struct Preset
     juce::String fileName;
     float outputGainDb = 0.0f;
     bool bypass = false;
+    bool autoGain = false;
     juce::String processingMode { "Zero Latency" };
     juce::String linearQuality { "Even" };
     juce::Array<PreviewBand> bands;
@@ -165,6 +166,7 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
         preset.fileName = safeFileName(preset.name);
         preset.outputGainDb = static_cast<float>(static_cast<double>(item.getProperty("outputGainDb", 0.0)));
         preset.bypass = static_cast<bool>(item.getProperty("bypass", false));
+        preset.autoGain = static_cast<bool>(item.getProperty("autoGain", false));
         preset.processingMode = item.getProperty("processingMode", "Zero Latency").toString();
         preset.linearQuality = item.getProperty("linearQuality", "Even").toString();
 
@@ -529,6 +531,23 @@ int setLinearQuality(juce::AudioPluginInstance& instance, const juce::String& qu
     return 0;
 }
 
+int setAutoGain(juce::AudioPluginInstance& instance, bool enabled)
+{
+    auto* parameter = findParameter(instance, "Auto Gain");
+
+    if (parameter == nullptr)
+        return fail("Hosted Audio Unit has no Auto Gain parameter");
+
+    parameter->setValueNotifyingHost(enabled ? 1.0f : 0.0f);
+    const bool applied = parameter->getValue() >= 0.5f;
+    logLine("  Auto Gain reads " + parameter->getCurrentValueAsText());
+
+    if (applied != enabled)
+        return fail("Auto Gain did not take the requested value");
+
+    return 0;
+}
+
 int setBypass(juce::AudioPluginInstance& instance, bool bypassed)
 {
     const float value = bypassed ? 1.0f : 0.0f;
@@ -677,6 +696,7 @@ int checkLevel(const Preset& preset,
     report << preset.fileName << ".wav"
            << "  outputGainDb=" << juce::String(preset.outputGainDb, 1)
            << "  bypass=" << (preset.bypass ? "on" : "off")
+           << "  autoGain=" << (preset.autoGain ? "on" : "off")
            << "  bands=" << preset.bands.size()
            << "  measured=" << juce::String(measuredDb, 2) << " dB";
 
@@ -1264,6 +1284,9 @@ int main(int argc, char* argv[])
 
         if (const int gainStatus = setOutputGain(*instance, preset.outputGainDb))
             return gainStatus;
+
+        if (const int autoStatus = setAutoGain(*instance, preset.autoGain))
+            return autoStatus;
 
         if (const int modeStatus = setProcessingMode(*instance, preset.processingMode))
             return modeStatus;

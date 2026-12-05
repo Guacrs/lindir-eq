@@ -4,6 +4,7 @@
 #include "PluginEditor.h"
 
 #include "BandEdit.h"
+#include "DSP/AutoGain.h"
 #include "UiPalette.h"
 
 namespace lindir
@@ -153,6 +154,10 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
 
     content->addAndMakeVisible(display);
     content->addAndMakeVisible(panel);
+    content->addAndMakeVisible(meter);
+    meter.onResetHold = [this] { processor.resetOutputPeakHold(); };
+    autoGainAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
+        processor.getState().apvts, ParameterIDs::autoGain, meter.autoButton);
     display.onSelectionChanged = [this] (int index) { selectBand(index); };
     panel.onDeleted = [this] { display.deleteSelection(); };
     panel.onPlacementChanged = [this] (int placementIndex) { display.setGroupPlacement(placementIndex); };
@@ -428,6 +433,21 @@ void PluginEditor::timerCallback()
                         processor.getState().getAnalyzerMode(),
                         processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0);
     panel.refreshFromParameters();
+    const auto levels = processor.getOutputMeter();
+    float makeupDb = 0.0f;
+
+    if (processor.getState().isAutoGainEnabled())
+    {
+        BandTarget bands[maxBands];
+
+        for (int index = 0; index < maxBands; ++index)
+            bands[index] = processor.getState().bandTarget(index);
+
+        const double rate = processor.getSampleRate() > 1000.0 ? processor.getSampleRate() : 48000.0;
+        makeupDb = autoGainMakeupDb(bands, maxBands, rate, processor.getState().getGainScale());
+    }
+
+    meter.setLevels(levels.channels, levels.blockPeak, levels.heldPeak, makeupDb, processor.getState().isAutoGainEnabled());
     outputLabel.setText(juce::String(outputSlider.getValue(), 1) + " dB", juce::dontSendNotification);
     gainScaleLabel.setText(juce::String(juce::roundToInt(gainScaleSlider.getValue())) + "%", juce::dontSendNotification);
     display.repaint();
@@ -535,6 +555,7 @@ void PluginEditor::layoutContent(int width, int height)
     bar.removeFromRight(2);
     smallButton.setBounds(bar.removeFromRight(22).withSizeKeepingCentre(22, 28));
 
+    meter.setBounds(bounds.removeFromRight(112).reduced(4, 4));
     display.setBounds(bounds.reduced(6, 4));
 
     const auto plot = display.getPlotBounds().translated(static_cast<float>(display.getX()),

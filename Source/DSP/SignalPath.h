@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoGain.h"
 #include "EqBank.h"
 #include "LinearPhase.h"
 #include "NaturalPhase.h"
@@ -14,13 +15,15 @@ namespace lindir
 {
 
 // Realtime render path. Bands run in series, then the global phase mode,
-// then polarity and the output trim. Auto gain still belongs ahead of OutputGain.
+// then polarity, auto gain, and the output trim. Auto gain is a makeup
+// derived from the static curve and does not include the output trim.
 class SignalPath
 {
 public:
     void prepare(double sampleRate, int samplesPerBlock, float outputGainDb, ProcessingMode initialMode)
     {
         bands.prepare(sampleRate, samplesPerBlock);
+        autoGain.prepare(sampleRate, samplesPerBlock);
         gain.setGainDecibels(outputGainDb);
         gain.prepare(sampleRate, samplesPerBlock);
         const double rate = sampleRate > 1000.0 ? sampleRate : 48000.0;
@@ -38,6 +41,7 @@ public:
     void reset() noexcept
     {
         bands.reset();
+        autoGain.reset();
         gain.reset();
         phase = phaseTarget;
         natural.reset();
@@ -49,6 +53,7 @@ public:
         bands.setTarget(index, target);
         natural.setBandTarget(index, target);
         linear.setBandTarget(index, target);
+        autoGain.setBandTarget(index, target);
     }
 
     void snapBands() noexcept { bands.snapTargets(); }
@@ -58,6 +63,7 @@ public:
         bands.setGainScale(scale);
         natural.setGainScale(scale);
         linear.setGainScale(scale);
+        autoGain.setGainScale(scale);
     }
 
     void setProcessingMode(ProcessingMode newMode, bool snap) noexcept
@@ -88,6 +94,12 @@ public:
     void setOutputGainDecibels(float gainDb) noexcept { gain.setGainDecibels(gainDb); }
 
     void snapOutputGain() noexcept { gain.snapToTarget(); }
+
+    void setAutoGainEnabled(bool enabled) noexcept { autoGain.setEnabled(enabled); }
+
+    void snapAutoGain() noexcept { autoGain.snapToTarget(); }
+
+    float autoGainDecibels() const noexcept { return autoGain.targetDecibels(); }
 
     float dynamicGainDb(int index) const noexcept { return bands.dynamicGainDb(index); }
 
@@ -130,6 +142,8 @@ public:
     void process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr) noexcept
     {
         const int total = buffer.getNumSamples();
+
+        autoGain.updateTarget();
 
         if (total <= 0 || buffer.getNumChannels() <= 0)
             return;
@@ -196,12 +210,14 @@ private:
                 juce::FloatVectorOperations::multiply(buffer.getWritePointer(channel), phase, buffer.getNumSamples());
         }
 
+        autoGain.process(buffer);
         gain.process(buffer);
     }
 
     EqBank bands;
     NaturalPhaseStage natural;
     LinearPhaseStage linear;
+    AutoGain autoGain;
     OutputGain gain;
     ProcessingMode mode = ProcessingMode::zeroLatency;
     LinearQuality quality = linearQualityDefault;
