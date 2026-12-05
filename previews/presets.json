@@ -1,5 +1,5 @@
 {
-  "_comment": "One object per preview. outputGainDb and bypass are always applied. bands is optional: each entry is { band (1-24), enabled, type, frequencyHz, gainDb, q, slopeDb, placement, dynamic, thresholdDb, rangeDb, attackMs, releaseMs, trigger }. type is Bell, Low Shelf, High Shelf, Low Cut, High Cut, Notch, Tilt, or Band Pass. slopeDb is 6, 12, 18, 24, 30, 36, 48, 72, or 96. dynamic defaults off. trigger is Internal or External and defaults to Internal. sidechain, when present, is a pulsing tone on the Audio Unit sidechain bus: { frequencyHz, amplitude, pulseHz, duty }. responseChecks fail the render when a sine at frequencyHz falls outside minDb/maxDb. The bypass preview sets gain to +6 dB so a bypass that fails to engage fails the level check. Presets with bands are checked for a finite, non-silent, unclipped render plus the responseChecks, and each preset also writes a frequency-response PNG.",
+  "_comment": "One object per preview. outputGainDb and bypass are always applied. processingMode is Zero Latency, Natural Phase, or Linear Phase. linearQuality is Coarse, Even, or Fine. bands is optional: each entry is { band (1-24), enabled, type, frequencyHz, gainDb, q, slopeDb, placement, dynamic, thresholdDb, rangeDb, attackMs, releaseMs, trigger }. type is Bell, Low Shelf, High Shelf, Low Cut, High Cut, Notch, Tilt, or Band Pass. slopeDb is 6, 12, 18, 24, 30, 36, 48, 72, or 96. dynamic defaults off. trigger is Internal or External and defaults to Internal. sidechain, when present, is a pulsing tone on the Audio Unit sidechain bus: { frequencyHz, amplitude, pulseHz, duty }. responseChecks fail the render when a sine at frequencyHz falls outside minDb/maxDb. The bypass preview sets gain to +6 dB so a bypass that fails to engage fails the level check. Presets with bands are checked for a finite, non-silent, unclipped render plus the responseChecks, and each preset also writes a frequency-response PNG.",
   "sampleRate": 48000,
   "durationSeconds": 10,
   "blockSize": 480,
@@ -191,6 +191,20 @@
       "responseChecks": [
         { "frequencyHz": 30, "minDb": -22, "maxDb": -10 },
         { "frequencyHz": 2500, "minDb": 1.2, "maxDb": 4.0 }
+      ]
+    },
+    {
+      "name": "linear-phase-bell",
+      "outputGainDb": 0,
+      "bypass": false,
+      "processingMode": "Linear Phase",
+      "linearQuality": "Even",
+      "bands": [
+        { "band": 1, "type": "Bell", "frequencyHz": 1000, "gainDb": 6, "q": 1, "slopeDb": 12 }
+      ],
+      "responseChecks": [
+        { "frequencyHz": 1000, "minDb": 5.2, "maxDb": 6.8 },
+        { "frequencyHz": 200, "minDb": -0.5, "maxDb": 1.0 }
       ]
     }
   ]

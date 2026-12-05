@@ -213,6 +213,17 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::processingMode, modeBox);
 
+    qualityBox.setJustificationType(juce::Justification::centredLeft);
+    qualityBox.setTooltip("Linear phase quality. Finer is a longer filter and more latency");
+
+    for (int index = 0; index < linearQualityCount; ++index)
+        qualityBox.addItem(linearQualityNames[index], index + 1);
+
+    content->addAndMakeVisible(qualityBox);
+    qualityBox.setVisible(processor.getState().getProcessingMode() == ProcessingMode::linearPhase);
+    qualityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        processor.getState().apvts, ParameterIDs::linearQuality, qualityBox);
+
     smallButton.setButtonText("S");
     mediumButton.setButtonText("M");
     largeButton.setButtonText("L");
@@ -283,6 +294,7 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
 
     processor.getState().apvts.addParameterListener(ParameterIDs::uiScale, this);
     processor.getState().apvts.addParameterListener(ParameterIDs::fullScreen, this);
+    processor.getState().apvts.addParameterListener(ParameterIDs::processingMode, this);
 
     applyingSize = true;
     updateResizeLimits();
@@ -303,6 +315,7 @@ PluginEditor::~PluginEditor()
 
     processor.getState().apvts.removeParameterListener(ParameterIDs::uiScale, this);
     processor.getState().apvts.removeParameterListener(ParameterIDs::fullScreen, this);
+    processor.getState().apvts.removeParameterListener(ParameterIDs::processingMode, this);
 
     setLookAndFeel(nullptr);
 }
@@ -372,6 +385,19 @@ void PluginEditor::parameterChanged(const juce::String& parameterID, float newVa
 {
     if (! applyingSize && (parameterID == ParameterIDs::uiScale || parameterID == ParameterIDs::fullScreen))
         applySavedSize();
+
+    if (parameterID == ParameterIDs::processingMode)
+    {
+        const bool linear = processor.getState().getProcessingMode() == ProcessingMode::linearPhase;
+
+        if (qualityBox.isVisible() != linear)
+        {
+            qualityBox.setVisible(linear);
+
+            if (content != nullptr)
+                layoutContent(content->getWidth(), content->getHeight());
+        }
+    }
 
     if (updatingSolo || newValue < 0.5f || ! parameterID.endsWith(".solo"))
         return;
@@ -470,7 +496,14 @@ void PluginEditor::layoutContent(int width, int height)
     auto bar = bounds.removeFromTop(58).reduced(8, 10);
     bar.removeFromLeft(148);
 
-    modeBox.setBounds(bar.removeFromLeft(116).withSizeKeepingCentre(116, 28));
+    modeBox.setBounds(bar.removeFromLeft(132).withSizeKeepingCentre(132, 28));
+
+    if (qualityBox.isVisible())
+    {
+        bar.removeFromLeft(2);
+        qualityBox.setBounds(bar.removeFromLeft(86).withSizeKeepingCentre(86, 28));
+    }
+
     bar.removeFromLeft(2);
     analyzerBox.setBounds(bar.removeFromLeft(78).withSizeKeepingCentre(78, 28));
     bar.removeFromLeft(2);

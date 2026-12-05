@@ -50,14 +50,31 @@ void setBand(lindir::LindirEQAudioProcessor& processor, int index, bool enabled,
     *parameter<juce::AudioParameterChoice>(processor, lindir::ParameterIDs::bandId(index, lindir::ParameterIDs::slope)) = lindir::slopeIndexForDb(slopeDb);
 }
 
+int coherentLength(double frequency, double sampleRate, int minimum)
+{
+    const double period = sampleRate / std::max(frequency, 1.0);
+    const int samplesPerCycle = std::max(1, static_cast<int>(std::llround(period)));
+
+    // An integer number of cycles makes the sine and cosine sums exact, so a
+    // long delay does not bias the level. Off-grid tones fall back to a long
+    // window, where the leftover half-cycle is small.
+    if (std::abs(period - static_cast<double>(samplesPerCycle)) > 0.05)
+        return std::max(minimum, static_cast<int>(std::lround(period * 64.0)));
+
+    const int cycles = std::max(8, (minimum + samplesPerCycle - 1) / samplesPerCycle);
+    return cycles * samplesPerCycle;
+}
+
 float measureDb(lindir::LindirEQAudioProcessor& processor, double frequency, double sampleRate,
                 int settleSamples, int measureSamples)
 {
     constexpr int blockSize = 256;
     juce::MidiBuffer midi;
-    double inputEnergy = 0.0;
-    double outputEnergy = 0.0;
+    double inPhase = 0.0;
+    double quadrature = 0.0;
+    measureSamples = coherentLength(frequency, sampleRate, measureSamples);
     const int total = settleSamples + measureSamples;
+    const double omega = 2.0 * pi * frequency / sampleRate;
     int done = 0;
 
     while (done < total)
@@ -67,7 +84,7 @@ float measureDb(lindir::LindirEQAudioProcessor& processor, double frequency, dou
 
         for (int sample = 0; sample < count; ++sample)
         {
-            const float value = 0.1f * static_cast<float>(std::sin(2.0 * pi * frequency * static_cast<double>(done + sample) / sampleRate));
+            const float value = 0.1f * static_cast<float>(std::sin(omega * static_cast<double>(done + sample)));
             buffer.setSample(0, sample, value);
             buffer.setSample(1, sample, value);
         }
@@ -79,19 +96,21 @@ float measureDb(lindir::LindirEQAudioProcessor& processor, double frequency, dou
             if (done + sample < settleSamples)
                 continue;
 
-            const double dry = 0.1 * std::sin(2.0 * pi * frequency * static_cast<double>(done + sample) / sampleRate);
+            const double time = static_cast<double>(done + sample);
             const double wet = static_cast<double>(buffer.getSample(0, sample));
             REQUIRE(std::isfinite(wet));
-            inputEnergy += dry * dry;
-            outputEnergy += wet * wet;
+            inPhase += wet * std::sin(omega * time);
+            quadrature += wet * std::cos(omega * time);
         }
 
         done += count;
     }
 
-    REQUIRE(inputEnergy > 0.0);
-    REQUIRE(outputEnergy > 0.0);
-    return static_cast<float>(10.0 * std::log10(outputEnergy / inputEnergy));
+    const double amplitude = 2.0 * std::sqrt(inPhase * inPhase + quadrature * quadrature)
+                             / static_cast<double>(measureSamples);
+    REQUIRE(std::isfinite(amplitude));
+    REQUIRE(amplitude > 0.0);
+    return static_cast<float>(20.0 * std::log10(amplitude / 0.1));
 }
 
 float maxAbs(const juce::AudioBuffer<float>& buffer)
@@ -123,19 +142,33 @@ lindir::BandTarget makeTarget(lindir::EqType type, float frequency, float gain, 
 
 } // namespace
 
-TEST_CASE("Linear phase stays a reserved hook and is not selectable")
+void setQuality(lindir::LindirEQAudioProcessor& processor, lindir::LinearQuality quality)
+{
+    *parameter<juce::AudioParameterChoice>(processor, lindir::ParameterIDs::linearQuality) = static_cast<int>(quality);
+}
+
+TEST_CASE("Linear phase is selectable and quality defaults to Even")
 {
     static_assert(static_cast<int>(lindir::ProcessingMode::linearPhase) == 2);
-    static_assert(lindir::selectableProcessingModeCount == 2);
+    static_assert(lindir::selectableProcessingModeCount == 3);
     static_assert(lindir::processingModeCount == 3);
-    REQUIRE(lindir::latencySamplesForMode(lindir::ProcessingMode::linearPhase, 48000.0) == 0);
+    static_assert(lindir::linearQualityCount == 3);
     REQUIRE(lindir::latencySamplesForMode(lindir::ProcessingMode::zeroLatency, 48000.0) == 0);
+    REQUIRE(lindir::latencySamplesForMode(lindir::ProcessingMode::linearPhase, 48000.0)
+            == lindir::linearPhaseLatencySamples(lindir::linearQualityDefault, 48000.0));
 
     lindir::LindirEQAudioProcessor processor;
     auto* choice = parameter<juce::AudioParameterChoice>(processor, lindir::ParameterIDs::processingMode);
-    REQUIRE(choice->choices.size() == 2);
+    REQUIRE(choice->choices.size() == 3);
     REQUIRE(choice->isAutomatable());
     REQUIRE(choice->getCurrentValueAsText() == "Zero Latency");
+    REQUIRE(choice->choices[2] == "Linear Phase");
+
+    auto* quality = parameter<juce::AudioParameterChoice>(processor, lindir::ParameterIDs::linearQuality);
+    REQUIRE(quality->choices.size() == 3);
+    REQUIRE(quality->isAutomatable());
+    REQUIRE(quality->getCurrentValueAsText() == "Even");
+    REQUIRE(processor.getState().getLinearQuality() == lindir::LinearQuality::even);
 }
 
 TEST_CASE("Natural phase latency is a fixed function of sample rate")
@@ -525,4 +558,353 @@ TEST_CASE("Bypass in Natural Phase delays the dry signal by the reported latency
         for (int sample = 4; sample < 32; ++sample)
             REQUIRE(buffer.getSample(channel, sample) == dry.getSample(channel, sample - 4));
     }
+}
+
+int impulsePeak(lindir::LindirEQAudioProcessor& processor, int totalSamples, int blockSize)
+{
+    juce::MidiBuffer midi;
+    int peakIndex = -1;
+    float peak = 0.0f;
+    int done = 0;
+
+    while (done < totalSamples)
+    {
+        const int count = std::min(blockSize, totalSamples - done);
+        juce::AudioBuffer<float> buffer(2, count);
+        buffer.clear();
+
+        if (done == 0)
+        {
+            buffer.setSample(0, 0, 0.4f);
+            buffer.setSample(1, 0, -0.25f);
+        }
+
+        processor.processBlock(buffer, midi);
+
+        for (int sample = 0; sample < count; ++sample)
+        {
+            const float value = std::abs(buffer.getSample(0, sample));
+            REQUIRE(std::isfinite(buffer.getSample(0, sample)));
+            REQUIRE(std::isfinite(buffer.getSample(1, sample)));
+
+            if (value > peak)
+            {
+                peak = value;
+                peakIndex = done + sample;
+            }
+        }
+
+        done += count;
+    }
+
+    REQUIRE(peak > 0.0f);
+    return peakIndex;
+}
+
+void captureImpulse(lindir::LindirEQAudioProcessor& processor, std::vector<float>& left, int blockSize)
+{
+    juce::MidiBuffer midi;
+    const int total = static_cast<int>(left.size());
+    int done = 0;
+
+    while (done < total)
+    {
+        const int count = std::min(blockSize, total - done);
+        juce::AudioBuffer<float> buffer(2, count);
+        buffer.clear();
+
+        if (done == 0)
+        {
+            buffer.setSample(0, 0, 1.0f);
+            buffer.setSample(1, 0, 1.0f);
+        }
+
+        processor.processBlock(buffer, midi);
+
+        for (int sample = 0; sample < count; ++sample)
+            left[static_cast<std::size_t>(done + sample)] = buffer.getSample(0, sample);
+
+        done += count;
+    }
+}
+
+TEST_CASE("Linear phase quality sets the reported latency")
+{
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::coarse, 48000.0) == 1024);
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::even, 48000.0) == 4096);
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::fine, 48000.0) == 8192);
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::coarse, 44100.0) == 1024);
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::fine, 96000.0) == 16384);
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::coarse, 48000.0)
+            < lindir::linearPhaseLatencySamples(lindir::LinearQuality::even, 48000.0));
+    REQUIRE(lindir::linearPhaseLatencySamples(lindir::LinearQuality::even, 48000.0)
+            < lindir::linearPhaseLatencySamples(lindir::LinearQuality::fine, 48000.0));
+
+    const lindir::LinearQuality qualities[] = {
+        lindir::LinearQuality::coarse,
+        lindir::LinearQuality::even,
+        lindir::LinearQuality::fine
+    };
+
+    for (const auto quality : qualities)
+    {
+        lindir::LindirEQAudioProcessor processor;
+        setMode(processor, lindir::ProcessingMode::linearPhase);
+        setQuality(processor, quality);
+        prepare(processor, 48000.0, 256);
+        const int expected = lindir::linearPhaseLatencySamples(quality, 48000.0);
+        REQUIRE(processor.getLatencySamples() == expected);
+        REQUIRE(impulsePeak(processor, expected + 256, 256) == expected);
+    }
+}
+
+TEST_CASE("Linear phase magnitude matches minimum phase across filter types")
+{
+    constexpr double sampleRate = 48000.0;
+    const int latency = lindir::linearPhaseLatencySamples(lindir::LinearQuality::fine, sampleRate);
+    const int settle = latency * 2 + 2048;
+    const int measure = 4096;
+
+    struct Shape
+    {
+        const char* name;
+        lindir::EqType type;
+        float frequency;
+        float gain;
+        float q;
+        int slope;
+        double probeHz;
+    };
+
+    const Shape shapes[] = {
+        { "bell", lindir::EqType::bell, 1000.0f, 6.0f, 1.1f, 12, 1000.0 },
+        { "low shelf", lindir::EqType::lowShelf, 180.0f, 4.0f, lindir::butterworthQ, 12, 40.0 },
+        { "high shelf", lindir::EqType::highShelf, 6000.0f, -3.5f, 0.8f, 12, 14000.0 },
+        { "low cut", lindir::EqType::lowCut, 400.0f, 0.0f, lindir::butterworthQ, 24, 4000.0 },
+        { "high cut", lindir::EqType::highCut, 5000.0f, 0.0f, lindir::butterworthQ, 24, 800.0 },
+        { "notch", lindir::EqType::notch, 3000.0f, 0.0f, 4.0f, 12, 3000.0 },
+        { "tilt", lindir::EqType::tilt, 1000.0f, 3.0f, 0.7f, 12, 250.0 },
+        { "band pass", lindir::EqType::bandPass, 1200.0f, -2.0f, 1.4f, 12, 1200.0 },
+        { "flat tilt", lindir::EqType::flatTilt, 1000.0f, 3.0f, 0.7f, 12, 200.0 },
+        { "all pass", lindir::EqType::allPass, 800.0f, 0.0f, 0.7f, 12, 800.0 },
+    };
+
+    for (const auto& shape : shapes)
+    {
+        lindir::LindirEQAudioProcessor minimum;
+        lindir::LindirEQAudioProcessor linear;
+        setBand(minimum, 0, true, shape.type, shape.frequency, shape.gain, shape.q, shape.slope);
+        setBand(linear, 0, true, shape.type, shape.frequency, shape.gain, shape.q, shape.slope);
+        setMode(linear, lindir::ProcessingMode::linearPhase);
+        setQuality(linear, lindir::LinearQuality::fine);
+        prepare(minimum, sampleRate, 256);
+        prepare(linear, sampleRate, 256);
+        REQUIRE(linear.getLatencySamples() == latency);
+
+        const float minDb = measureDb(minimum, shape.probeHz, sampleRate, settle, measure);
+        const float linearDb = measureDb(linear, shape.probeHz, sampleRate, settle, measure);
+        const bool bothSilent = minDb <= -60.0f && linearDb <= -60.0f;
+        INFO(shape.name << " min " << minDb << " linear " << linearDb);
+        REQUIRE((bothSilent || std::abs(linearDb - minDb) <= lindir::linearPhaseMagnitudeToleranceDb));
+    }
+}
+
+TEST_CASE("Linear phase impulse is symmetric about the reported latency")
+{
+    constexpr double sampleRate = 48000.0;
+    lindir::LindirEQAudioProcessor processor;
+    setMode(processor, lindir::ProcessingMode::linearPhase);
+    setQuality(processor, lindir::LinearQuality::coarse);
+    setBand(processor, 0, true, lindir::EqType::bell, 1000.0f, 6.0f, 1.2f, 12);
+    setBand(processor, 1, true, lindir::EqType::lowCut, 300.0f, 0.0f, lindir::butterworthQ, 24);
+    prepare(processor, sampleRate, 256);
+
+    const int latency = processor.getLatencySamples();
+    const int length = latency * 2;
+    std::vector<float> impulse(static_cast<std::size_t>(length), 0.0f);
+    captureImpulse(processor, impulse, 256);
+
+    int peak = 0;
+    float peakValue = 0.0f;
+
+    for (int index = 0; index < length; ++index)
+    {
+        REQUIRE(std::isfinite(impulse[static_cast<std::size_t>(index)]));
+        const float value = std::abs(impulse[static_cast<std::size_t>(index)]);
+
+        if (value > peakValue)
+        {
+            peakValue = value;
+            peak = index;
+        }
+    }
+
+    REQUIRE(peak == latency);
+
+    float residual = 0.0f;
+
+    for (int offset = 1; offset < latency; ++offset)
+    {
+        const float later = impulse[static_cast<std::size_t>(latency + offset)];
+        const float earlier = impulse[static_cast<std::size_t>(latency - offset)];
+        residual = std::max(residual, std::abs(later - earlier));
+    }
+
+    INFO("symmetry residual " << residual << " peak " << peakValue);
+    REQUIRE(residual < 1.0e-3f);
+    REQUIRE(residual < peakValue * 1.0e-3f);
+}
+
+TEST_CASE("Linear phase quality changes and mode switches stay finite")
+{
+    constexpr double sampleRate = 48000.0;
+    lindir::LindirEQAudioProcessor processor;
+    lindir::LindirEQAudioProcessor reference;
+    setBand(processor, 0, true, lindir::EqType::bell, 1000.0f, 5.0f, 1.0f, 12);
+    setBand(processor, 1, true, lindir::EqType::highShelf, 8000.0f, 2.5f, 0.7f, 12);
+    setBand(reference, 0, true, lindir::EqType::bell, 1000.0f, 5.0f, 1.0f, 12);
+    setBand(reference, 1, true, lindir::EqType::highShelf, 8000.0f, 2.5f, 0.7f, 12);
+    setMode(processor, lindir::ProcessingMode::linearPhase);
+    setQuality(processor, lindir::LinearQuality::coarse);
+    prepare(processor, sampleRate, 128);
+    prepare(reference, sampleRate, 128);
+    REQUIRE(processor.getLatencySamples() == 1024);
+
+    juce::MidiBuffer midi;
+    juce::Random random(19);
+
+    auto renderBoth = [&] (int blocks, bool compare)
+    {
+        float peak = 0.0f;
+
+        for (int block = 0; block < blocks; ++block)
+        {
+            juce::AudioBuffer<float> left(2, 128);
+            juce::AudioBuffer<float> right(2, 128);
+
+            for (int channel = 0; channel < 2; ++channel)
+                for (int sample = 0; sample < 128; ++sample)
+                {
+                    const float value = (random.nextFloat() * 2.0f - 1.0f) * 0.2f;
+                    left.setSample(channel, sample, value);
+                    right.setSample(channel, sample, value);
+                }
+
+            processor.processBlock(left, midi);
+            reference.processBlock(right, midi);
+            peak = std::max(peak, maxAbs(left));
+
+            if (! compare)
+                continue;
+
+            for (int channel = 0; channel < 2; ++channel)
+                for (int sample = 0; sample < 128; ++sample)
+                    REQUIRE(left.getSample(channel, sample) == right.getSample(channel, sample));
+        }
+
+        return peak;
+    };
+
+    REQUIRE(renderBoth(4, false) < 4.0f);
+    setQuality(processor, lindir::LinearQuality::even);
+    REQUIRE(renderBoth(1, false) < 4.0f);
+    REQUIRE(processor.getLatencySamples() == 4096);
+    REQUIRE(renderBoth(3, false) < 4.0f);
+    setQuality(processor, lindir::LinearQuality::coarse);
+    REQUIRE(renderBoth(1, false) < 4.0f);
+    REQUIRE(processor.getLatencySamples() == 1024);
+    setMode(processor, lindir::ProcessingMode::naturalPhase);
+    REQUIRE(renderBoth(1, false) < 4.0f);
+    REQUIRE(processor.getLatencySamples() == 4);
+    REQUIRE(renderBoth(5, false) < 4.0f);
+    setMode(processor, lindir::ProcessingMode::linearPhase);
+    REQUIRE(renderBoth(1, false) < 4.0f);
+    REQUIRE(processor.getLatencySamples() == 1024);
+    REQUIRE(renderBoth(5, false) < 4.0f);
+    setMode(processor, lindir::ProcessingMode::zeroLatency);
+    REQUIRE(renderBoth(1, false) < 4.0f);
+    REQUIRE(processor.getLatencySamples() == 0);
+    REQUIRE(renderBoth(11, false) < 4.0f);
+    REQUIRE(renderBoth(4, true) < 4.0f);
+}
+
+TEST_CASE("Bypass in Linear Phase delays the dry signal by the reported latency")
+{
+    lindir::LindirEQAudioProcessor processor;
+    setMode(processor, lindir::ProcessingMode::linearPhase);
+    setQuality(processor, lindir::LinearQuality::coarse);
+    setBand(processor, 0, true, lindir::EqType::bell, 1000.0f, 6.0f, 1.0f, 12);
+    *parameter<juce::AudioParameterFloat>(processor, lindir::ParameterIDs::outputGain) = 6.0f;
+    *parameter<juce::AudioParameterBool>(processor, lindir::ParameterIDs::bypass) = true;
+    prepare(processor, 48000.0, 64);
+    const int latency = 1024;
+    REQUIRE(processor.getLatencySamples() == latency);
+
+    juce::MidiBuffer midi;
+    std::vector<float> input(static_cast<std::size_t>(latency + 64), 0.0f);
+
+    for (int sample = 0; sample < static_cast<int>(input.size()); ++sample)
+        input[static_cast<std::size_t>(sample)] = 0.01f * static_cast<float>((sample % 17) - 8);
+
+    int done = 0;
+
+    while (done < static_cast<int>(input.size()))
+    {
+        const int count = std::min(64, static_cast<int>(input.size()) - done);
+        juce::AudioBuffer<float> buffer(2, count);
+
+        for (int sample = 0; sample < count; ++sample)
+        {
+            buffer.setSample(0, sample, input[static_cast<std::size_t>(done + sample)]);
+            buffer.setSample(1, sample, -input[static_cast<std::size_t>(done + sample)]);
+        }
+
+        processor.processBlock(buffer, midi);
+
+        for (int sample = 0; sample < count; ++sample)
+        {
+            const int source = done + sample - latency;
+            const float expected = source >= 0 ? input[static_cast<std::size_t>(source)] : 0.0f;
+            REQUIRE(buffer.getSample(0, sample) == expected);
+            REQUIRE(buffer.getSample(1, sample) == -expected);
+        }
+
+        done += count;
+    }
+}
+
+TEST_CASE("Linear phase round-trips and a v0.6.0-a1 session stays Natural Phase")
+{
+    lindir::LindirEQAudioProcessor original;
+    setMode(original, lindir::ProcessingMode::linearPhase);
+    setQuality(original, lindir::LinearQuality::fine);
+    setBand(original, 0, true, lindir::EqType::bell, 900.0f, 2.0f, 1.3f, 12);
+
+    juce::MemoryBlock stored;
+    original.getStateInformation(stored);
+    lindir::LindirEQAudioProcessor restored;
+    restored.setStateInformation(stored.getData(), static_cast<int>(stored.getSize()));
+    REQUIRE(restored.getState().getProcessingMode() == lindir::ProcessingMode::linearPhase);
+    REQUIRE(restored.getState().getLinearQuality() == lindir::LinearQuality::fine);
+    prepare(restored, 48000.0, 128);
+    REQUIRE(restored.getLatencySamples() == 8192);
+
+    auto legacy = original.getState().copyState();
+    legacy.setProperty("schemaVersion", 8, nullptr);
+    auto modeChild = legacy.getChildWithProperty("id", lindir::ParameterIDs::processingMode);
+    REQUIRE(modeChild.isValid());
+    modeChild.setProperty("value", 1.0f, nullptr);
+
+    for (int index = legacy.getNumChildren() - 1; index >= 0; --index)
+        if (legacy.getChild(index).getProperty("id").toString() == lindir::ParameterIDs::linearQuality)
+            legacy.removeChild(index, nullptr);
+
+    lindir::LindirEQAudioProcessor opened;
+    setMode(opened, lindir::ProcessingMode::linearPhase);
+    setQuality(opened, lindir::LinearQuality::fine);
+    opened.getState().replaceState(legacy);
+    REQUIRE(opened.getState().getProcessingMode() == lindir::ProcessingMode::naturalPhase);
+    REQUIRE(opened.getState().getLinearQuality() == lindir::LinearQuality::even);
+    prepare(opened, 48000.0, 128);
+    REQUIRE(opened.getLatencySamples() == 4);
 }

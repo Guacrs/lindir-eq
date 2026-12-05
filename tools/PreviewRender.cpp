@@ -125,6 +125,7 @@ struct Preset
     float outputGainDb = 0.0f;
     bool bypass = false;
     juce::String processingMode { "Zero Latency" };
+    juce::String linearQuality { "Even" };
     juce::Array<PreviewBand> bands;
     juce::Array<ResponseCheck> responseChecks;
     SidechainSource sidechain;
@@ -165,9 +166,13 @@ int loadConfig(const juce::File& file, PreviewConfig& config)
         preset.outputGainDb = static_cast<float>(static_cast<double>(item.getProperty("outputGainDb", 0.0)));
         preset.bypass = static_cast<bool>(item.getProperty("bypass", false));
         preset.processingMode = item.getProperty("processingMode", "Zero Latency").toString();
+        preset.linearQuality = item.getProperty("linearQuality", "Even").toString();
 
         if (lindir::processingModeIndex(preset.processingMode) < 0)
             return fail(preset.name + " has an unknown processing mode \"" + preset.processingMode + "\"");
+
+        if (lindir::linearQualityIndex(preset.linearQuality) < 0)
+            return fail(preset.name + " has an unknown linear quality \"" + preset.linearQuality + "\"");
 
         const auto* bands = item.getProperty("bands", juce::var()).getArray();
 
@@ -499,6 +504,28 @@ int setProcessingMode(juce::AudioPluginInstance& instance, const juce::String& m
         return fail("Processing Mode reads \"" + text + "\"");
 
     logLine("  Processing Mode reads " + text);
+    return 0;
+}
+
+int setLinearQuality(juce::AudioPluginInstance& instance, const juce::String& qualityName)
+{
+    auto* parameter = findParameter(instance, "Linear Quality");
+
+    if (parameter == nullptr)
+        return fail("Hosted Audio Unit has no Linear Quality parameter");
+
+    const int index = lindir::linearQualityIndex(qualityName);
+
+    if (index < 0)
+        return fail("Unknown linear quality \"" + qualityName + "\"");
+
+    parameter->setValueNotifyingHost(lindir::normalisedIndex(index, lindir::linearQualityCount));
+    const juce::String text = parameter->getCurrentValueAsText();
+
+    if (! text.equalsIgnoreCase(lindir::linearQualityNames[index]))
+        return fail("Linear Quality reads \"" + text + "\"");
+
+    logLine("  Linear Quality reads " + text);
     return 0;
 }
 
@@ -1240,6 +1267,9 @@ int main(int argc, char* argv[])
 
         if (const int modeStatus = setProcessingMode(*instance, preset.processingMode))
             return modeStatus;
+
+        if (const int qualityStatus = setLinearQuality(*instance, preset.linearQuality))
+            return qualityStatus;
 
         if (const int bypassStatus = setBypass(*instance, preset.bypass))
             return bypassStatus;

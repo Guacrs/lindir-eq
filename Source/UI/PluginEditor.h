@@ -16,11 +16,11 @@ class PluginEditor : public juce::AudioProcessorEditor,
 public:
     static constexpr int editorWidth = 1240;
     static constexpr int editorHeight = 760;
-    static constexpr int minimumWidth = 880;
+    static constexpr int minimumWidth = 1000;
     static constexpr int minimumHeight = 540;
     static constexpr int maximumWidth = 2200;
     static constexpr int maximumHeight = 1400;
-    static constexpr int smallWidth = 980;
+    static constexpr int smallWidth = 1040;
     static constexpr int smallHeight = 600;
     static constexpr int largeWidth = 1600;
     static constexpr int largeHeight = 960;
@@ -64,6 +64,7 @@ private:
     juce::TextButton fullButton;
     juce::TextButton phaseButton;
     juce::ComboBox modeBox;
+    juce::ComboBox qualityBox;
     juce::TextButton smallButton;
     juce::TextButton mediumButton;
     juce::TextButton largeButton;
@@ -81,6 +82,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fullAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> phaseAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> qualityAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainScaleAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;

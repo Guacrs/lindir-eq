@@ -33,8 +33,7 @@ inline int latencySamplesForMode(ProcessingMode mode, double sampleRate) noexcep
             return naturalPhaseLatencySamples(sampleRate);
 
         case ProcessingMode::linearPhase:
-            // Stage 6b. Not selectable yet, and it must not report a fake delay.
-            return 0;
+            return linearPhaseLatencySamples(linearQualityDefault, sampleRate);
 
         case ProcessingMode::zeroLatency:
         case ProcessingMode::count:
