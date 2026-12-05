@@ -43,6 +43,7 @@ add_library(LindirEQCore STATIC
     Source/State/ParameterHistory.cpp
     Source/State/StateSnapshot.cpp
     Source/State/CompareSlots.cpp
+    Source/State/PresetLibrary.cpp
     Source/PluginProcessor.cpp
     Source/UI/PluginEditor.cpp
     Source/UI/EqDisplay.cpp
@@ -158,7 +159,7 @@ target_link_libraries(LindirScreenshot
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
-add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp tests/PhaseTests.cpp tests/AutoGainTests.cpp tests/HistoryTests.cpp tests/CompareTests.cpp)
+add_executable(LindirEQTests tests/PluginTests.cpp tests/EqTests.cpp tests/UiTests.cpp tests/ShapeTests.cpp tests/PlacementTests.cpp tests/DynamicTests.cpp tests/SidechainTests.cpp tests/PhaseTests.cpp tests/AutoGainTests.cpp tests/HistoryTests.cpp tests/CompareTests.cpp tests/PresetTests.cpp)
 
 target_link_libraries(LindirEQTests
     PRIVATE

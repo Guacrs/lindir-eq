@@ -8,6 +8,7 @@
 #include "DSP/SpectrumTap.h"
 #include "State/CompareSlots.h"
 #include "State/ParameterHistory.h"
+#include "State/PresetLibrary.h"
 #include "State/PluginState.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -60,6 +61,15 @@ public:
 
     ParameterHistory& getHistory() noexcept { return history; }
     CompareSlots& getCompare() noexcept { return compare; }
+    PresetLibrary& getPresets() noexcept { return presets; }
+    void setPresetFolder(const juce::File& folder) { presets = PresetLibrary(folder); }
+
+    // Message thread. Loading a preset or the default is one undo step. The
+    // name is kept in the session so the editor can show it.
+    bool loadPreset(const juce::String& name);
+    bool savePreset(const juce::String& name);
+    void loadDefaultState();
+    juce::String getPresetName() const;
 
     // Transport state from the last processed block. Undo uses it to tell
     // playback automation apart from edits.
@@ -76,6 +86,7 @@ private:
     PluginState state;
     ParameterHistory history;
     CompareSlots compare;
+    PresetLibrary presets;
     std::atomic<bool> hostPlaying { false };
     SignalPath signalPath;
     SpectrumTap spectrum;

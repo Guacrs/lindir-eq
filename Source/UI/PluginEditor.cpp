@@ -299,6 +299,11 @@ PluginEditor::PluginEditor(LindirEQAudioProcessor& processorIn)
     qualityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor.getState().apvts, ParameterIDs::linearQuality, qualityBox);
 
+    presetButton.setTooltip("Load, save, and manage presets");
+    presetButton.onClick = [this] { showPresetMenu(); };
+    content->addAndMakeVisible(presetButton);
+    refreshPresetButton();
+
     compareButton.setTooltip("Switch between the A and B states");
     compareButton.onClick = [this] { toggleCompare(); };
     compareCopyButton.onClick = [this] { copyCompare(); };
@@ -548,6 +553,90 @@ void PluginEditor::refreshCompareButtons()
     }
 }
 
+void PluginEditor::refreshPresetButton()
+{
+    const auto name = processor.getPresetName();
+    const juce::String text = name.isNotEmpty() ? name : juce::String("Presets");
+
+    if (presetButton.getButtonText() != text)
+        presetButton.setButtonText(text);
+}
+
+void PluginEditor::showPresetMenu()
+{
+    auto& library = processor.getPresets();
+    const auto current = processor.getPresetName();
+    juce::PopupMenu menu;
+    const auto names = library.names();
+
+    if (names.isEmpty())
+        menu.addItem("No saved presets", false, false, [] {});
+
+    for (const auto& name : names)
+        menu.addItem(name, true, name == current, [this, name] {
+            processor.loadPreset(name);
+            afterHistoryMove();
+            refreshPresetButton();
+        });
+
+    menu.addSeparator();
+
+    if (current.isNotEmpty())
+        menu.addItem("Save \"" + current + "\"", [this, current] {
+            processor.savePreset(current);
+        });
+
+    menu.addItem("Save As...", [this] { askPresetName(); });
+
+    if (current.isNotEmpty() && library.exists(current))
+        menu.addItem("Delete \"" + current + "\"", [this, current] {
+            processor.getPresets().remove(current);
+            refreshPresetButton();
+        });
+
+    menu.addSeparator();
+    menu.addItem("Default Settings", [this] {
+        processor.loadDefaultState();
+        afterHistoryMove();
+        refreshPresetButton();
+    });
+    menu.addItem("Show Preset Folder", [this] {
+        auto folder = processor.getPresets().folder();
+        folder.createDirectory();
+        folder.revealToUser();
+    });
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetButton));
+}
+
+void PluginEditor::askPresetName()
+{
+    auto* window = new juce::AlertWindow("Save Preset", "Name for this preset:", juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor("name", processor.getPresetName());
+    window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<PluginEditor> safe(this);
+    window->enterModalState(true,
+                            juce::ModalCallbackFunction::create([safe, window] (int result) {
+                                if (result != 1 || safe == nullptr)
+                                    return;
+
+                                const auto name = window->getTextEditorContents("name").trim();
+
+                                if (name.isEmpty())
+                                    return;
+
+                                if (! safe->processor.savePreset(name))
+                                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                                                           "Save Preset",
+                                                                           "The preset could not be written to " + safe->processor.getPresets().folder().getFullPathName());
+
+                                safe->refreshPresetButton();
+                            }),
+                            true);
+}
+
 void PluginEditor::setChoice(const char* parameterID, int index)
 {
     if (auto* parameter = dynamic_cast<juce::AudioParameterChoice*>(processor.getState().apvts.getParameter(parameterID)))
@@ -621,6 +710,7 @@ void PluginEditor::timerCallback()
     processor.getHistory().poll(nowMs(), processor.isHostPlaying());
     refreshHistoryButtons();
     refreshCompareButtons();
+    refreshPresetButton();
 
     const bool showAnalyzer = processor.getState().getAnalyzerMode() != AnalyzerMode::off && isShowing();
     const bool sidechainConnected = processor.isSidechainConnected();
@@ -731,12 +821,24 @@ void PluginEditor::layoutContent(int width, int height)
     auto bar = bounds.removeFromTop(58).reduced(8, 10);
     bar.removeFromLeft(148);
 
-    modeBox.setBounds(bar.removeFromLeft(132).withSizeKeepingCentre(132, 28));
+    // Right-hand group first, so it never gets squeezed off the bar.
+    bypassButton.setBounds(bar.removeFromRight(62).withSizeKeepingCentre(62, 28));
+    bar.removeFromRight(3);
+    auto outputArea = bar.removeFromRight(48);
+    outputLabel.setBounds(outputArea.removeFromBottom(14));
+    outputSlider.setBounds(outputArea);
+    bar.removeFromRight(3);
+    auto scaleArea = bar.removeFromRight(48);
+    gainScaleLabel.setBounds(scaleArea.removeFromBottom(14));
+    gainScaleSlider.setBounds(scaleArea);
+    bar.removeFromRight(8);
+
+    modeBox.setBounds(bar.removeFromLeft(120).withSizeKeepingCentre(120, 28));
 
     if (qualityBox.isVisible())
     {
         bar.removeFromLeft(2);
-        qualityBox.setBounds(bar.removeFromLeft(86).withSizeKeepingCentre(86, 28));
+        qualityBox.setBounds(bar.removeFromLeft(80).withSizeKeepingCentre(80, 28));
     }
 
     bar.removeFromLeft(2);
@@ -755,16 +857,9 @@ void PluginEditor::layoutContent(int width, int height)
     compareButton.setBounds(bar.removeFromLeft(28).withSizeKeepingCentre(28, 28));
     bar.removeFromLeft(2);
     compareCopyButton.setBounds(bar.removeFromLeft(50).withSizeKeepingCentre(50, 28));
-
-    bypassButton.setBounds(bar.removeFromRight(62).withSizeKeepingCentre(62, 28));
-    bar.removeFromRight(3);
-    auto outputArea = bar.removeFromRight(48);
-    outputLabel.setBounds(outputArea.removeFromBottom(14));
-    outputSlider.setBounds(outputArea);
-    bar.removeFromRight(3);
-    auto scaleArea = bar.removeFromRight(48);
-    gainScaleLabel.setBounds(scaleArea.removeFromBottom(14));
-    gainScaleSlider.setBounds(scaleArea);
+    bar.removeFromLeft(6);
+    const int presetWidth = juce::jlimit(0, 200, bar.getWidth());
+    presetButton.setBounds(bar.removeFromLeft(presetWidth).withSizeKeepingCentre(presetWidth, 28));
 
     meter.setBounds(bounds.removeFromRight(112).reduced(4, 4));
     display.setBounds(bounds.reduced(6, 4));
