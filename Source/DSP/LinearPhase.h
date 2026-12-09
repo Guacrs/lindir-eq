@@ -7,7 +7,9 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include <complex>
 #include <memory>
+#include <vector>
 
 namespace juce
 {
@@ -70,7 +72,16 @@ public:
 
     void processBypassed(juce::AudioBuffer<float>& buffer) noexcept;
 
+    // The FIR runs as a direct head of partitionSize taps plus the rest as
+    // uniformly partitioned FFT convolution (overlap-save), which adds no
+    // latency. Tests can switch back to a plain time-domain convolution of
+    // the same taps to check that the two agree.
+    static constexpr int partitionSize = 128;
+    void setDirectConvolutionForTesting(bool direct) noexcept { directForTesting = direct; }
+
 private:
+    using Bin = std::complex<float>;
+
     struct Kernel
     {
         int length = 0;
@@ -83,6 +94,15 @@ private:
         std::vector<float> rr;
         std::vector<float> lr;
         std::vector<float> rl;
+        // Taps after the head, one spectrum of partitionSize + 1 bins per
+        // partition, and the tail output for the partition being played.
+        int partitions = 0;
+        std::vector<Bin> specLL;
+        std::vector<Bin> specRR;
+        std::vector<Bin> specLR;
+        std::vector<Bin> specRL;
+        std::vector<float> tailLeft;
+        std::vector<float> tailRight;
     };
 
     struct DelayLine
@@ -102,13 +122,23 @@ private:
     void clearHistory() noexcept;
     void appendHistory() noexcept;
     void buildWorkspace() noexcept;
-    void renderKernel(const Kernel& kernel, float* left, float* right, int frames) const noexcept;
+    void renderKernel(const Kernel& kernel, float* left, float* right, int start, int frames) const noexcept;
+    void renderDirect(const Kernel& kernel, float* left, float* right, int start, int frames) const noexcept;
+    void transformKernel(Kernel& kernel) noexcept;
+    void computeTail(Kernel& kernel) noexcept;
+    void pushInputBlock() noexcept;
+    void feedInput(int start, int frames, bool renderTails) noexcept;
+    void feedOnly(int frames) noexcept;
+    void clearPartitions() noexcept;
+    void allocateKernel(Kernel& kernel);
     void mixBypass(juce::AudioBuffer<float>& buffer) noexcept;
     static void slew(float& value, float target, float step) noexcept;
     static bool sameTarget(const BandTarget& left, const BandTarget& right) noexcept;
 
     std::unique_ptr<juce::dsp::FFT> fft;
     int fftOrder = -1;
+    std::unique_ptr<juce::dsp::FFT> partitionFft;
+    bool directForTesting = false;
 
     BandTarget targets[maxBands] {};
     float dynamicDb[maxBands] {};
@@ -149,6 +179,18 @@ private:
     std::vector<float> renderA[2];
     std::vector<float> renderB[2];
     std::vector<float> spectrum;
+
+    // Partitioned convolution state. inputBlock collects the dry input until
+    // a partition is complete; history keeps the input spectra (frequency-
+    // domain delay line), newest at historyHead.
+    int maxPartitions = 0;
+    int blockFill = 0;
+    int spectrumHead = 0;
+    std::vector<float> inputBlock[2];
+    std::vector<float> previousBlock[2];
+    std::vector<Bin> inputSpectra[2];
+    std::vector<float> fftScratch;
+    std::vector<Bin> accumulator;
 };
 
 } // namespace lindir

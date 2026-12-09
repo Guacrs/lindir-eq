@@ -261,14 +261,21 @@ void LinearPhaseStage::prepare(double newSampleRate, int samplesPerBlock, Proces
         bypass[channel].assign(maxFir);
     }
 
-    allocate(active.ll, maxFir);
-    allocate(active.rr, maxFir);
-    allocate(active.lr, maxFir);
-    allocate(active.rl, maxFir);
-    allocate(staged.ll, maxFir);
-    allocate(staged.rr, maxFir);
-    allocate(staged.lr, maxFir);
-    allocate(staged.rl, maxFir);
+    maxPartitions = std::max(1, (maxFir - partitionSize + partitionSize - 1) / partitionSize);
+    partitionFft = std::make_unique<juce::dsp::FFT>(juce::roundToInt(std::log2(2.0 * partitionSize)));
+
+    for (int channel = 0; channel < maxChannels; ++channel)
+    {
+        allocate(inputBlock[channel], partitionSize);
+        allocate(previousBlock[channel], partitionSize);
+        inputSpectra[channel].assign(static_cast<std::size_t>(maxPartitions * (partitionSize + 1)), Bin {});
+    }
+
+    // A real FFT of 2 * partitionSize needs twice that many floats.
+    allocate(fftScratch, 4 * partitionSize);
+    accumulator.assign(static_cast<std::size_t>(partitionSize + 1), Bin {});
+    allocateKernel(active);
+    allocateKernel(staged);
     // The inverse writes the imaginary half past the real samples, so the
     // scratch buffer is twice the longest FIR.
     spectrum.assign(static_cast<std::size_t>(2 * maxFir), 0.0f);
@@ -313,6 +320,195 @@ void LinearPhaseStage::clearHistory() noexcept
     capturedSamples = 0;
     workspaceFrames = 0;
     inputCaptured = false;
+    clearPartitions();
+}
+
+void LinearPhaseStage::allocateKernel(Kernel& kernel)
+{
+    const auto bins = static_cast<std::size_t>(maxPartitions * (partitionSize + 1));
+
+    for (auto* taps : { &kernel.ll, &kernel.rr, &kernel.lr, &kernel.rl })
+        taps->assign(static_cast<std::size_t>(maxFir), 0.0f);
+
+    for (auto* spectra : { &kernel.specLL, &kernel.specRR, &kernel.specLR, &kernel.specRL })
+        spectra->assign(bins, Bin {});
+
+    kernel.tailLeft.assign(static_cast<std::size_t>(partitionSize), 0.0f);
+    kernel.tailRight.assign(static_cast<std::size_t>(partitionSize), 0.0f);
+    kernel.partitions = 0;
+}
+
+void LinearPhaseStage::clearPartitions() noexcept
+{
+    for (int channel = 0; channel < maxChannels; ++channel)
+    {
+        std::fill(inputBlock[channel].begin(), inputBlock[channel].end(), 0.0f);
+        std::fill(previousBlock[channel].begin(), previousBlock[channel].end(), 0.0f);
+        std::fill(inputSpectra[channel].begin(), inputSpectra[channel].end(), Bin {});
+    }
+
+    for (auto* kernel : { &active, &staged })
+    {
+        std::fill(kernel->tailLeft.begin(), kernel->tailLeft.end(), 0.0f);
+        std::fill(kernel->tailRight.begin(), kernel->tailRight.end(), 0.0f);
+    }
+
+    blockFill = 0;
+    spectrumHead = 0;
+}
+
+// Overlap-save: the spectrum of [previous block, this block] joins the
+// frequency-domain delay line once a partition of input is complete.
+void LinearPhaseStage::pushInputBlock() noexcept
+{
+    if (partitionFft == nullptr || maxPartitions <= 0)
+        return;
+
+    spectrumHead = (spectrumHead + 1) % maxPartitions;
+    const std::size_t bins = static_cast<std::size_t>(partitionSize + 1);
+
+    for (int channel = 0; channel < maxChannels; ++channel)
+    {
+        float* scratch = fftScratch.data();
+        std::memcpy(scratch, previousBlock[channel].data(), sizeof(float) * static_cast<std::size_t>(partitionSize));
+        std::memcpy(scratch + partitionSize, inputBlock[channel].data(), sizeof(float) * static_cast<std::size_t>(partitionSize));
+        std::fill(scratch + 2 * partitionSize, scratch + 4 * partitionSize, 0.0f);
+        partitionFft->performRealOnlyForwardTransform(scratch, true);
+        Bin* destination = inputSpectra[channel].data() + static_cast<std::size_t>(spectrumHead) * bins;
+
+        for (std::size_t bin = 0; bin < bins; ++bin)
+            destination[bin] = Bin(scratch[2 * bin], scratch[2 * bin + 1]);
+
+        std::swap(previousBlock[channel], inputBlock[channel]);
+    }
+
+    blockFill = 0;
+}
+
+// Splits every tap after the head into partitions and stores their spectra.
+void LinearPhaseStage::transformKernel(Kernel& kernel) noexcept
+{
+    kernel.partitions = 0;
+
+    if (partitionFft == nullptr || kernel.length <= partitionSize)
+        return;
+
+    const int partitions = std::min(maxPartitions, (kernel.length - partitionSize + partitionSize - 1) / partitionSize);
+    const std::size_t bins = static_cast<std::size_t>(partitionSize + 1);
+
+    auto transform = [&] (const std::vector<float>& taps, std::vector<Bin>& spectra)
+    {
+        for (int part = 0; part < partitions; ++part)
+        {
+            float* scratch = fftScratch.data();
+            std::fill(scratch, scratch + 4 * partitionSize, 0.0f);
+            const int first = partitionSize + part * partitionSize;
+            const int count = std::min(partitionSize, kernel.length - first);
+            std::memcpy(scratch, taps.data() + first, sizeof(float) * static_cast<std::size_t>(count));
+            partitionFft->performRealOnlyForwardTransform(scratch, true);
+            Bin* destination = spectra.data() + static_cast<std::size_t>(part) * bins;
+
+            for (std::size_t bin = 0; bin < bins; ++bin)
+                destination[bin] = Bin(scratch[2 * bin], scratch[2 * bin + 1]);
+        }
+    };
+
+    if (kernel.diagonal)
+    {
+        if (! kernel.leftIsDelay)
+            transform(kernel.ll, kernel.specLL);
+
+        if (! kernel.sameOnBoth && ! kernel.rightIsDelay)
+            transform(kernel.rr, kernel.specRR);
+    }
+    else
+    {
+        transform(kernel.ll, kernel.specLL);
+        transform(kernel.rr, kernel.specRR);
+        transform(kernel.lr, kernel.specLR);
+        transform(kernel.rl, kernel.specRL);
+    }
+
+    kernel.partitions = partitions;
+}
+
+// The tail output for the partition about to play: every kernel partition k
+// times the input spectrum k partitions back, summed, then one inverse FFT.
+// The tail taps start one partition in, which is exactly the partition of
+// delay overlap-save needs, so no latency is added.
+void LinearPhaseStage::computeTail(Kernel& kernel) noexcept
+{
+    if (kernel.partitions <= 0 || partitionFft == nullptr)
+    {
+        std::fill(kernel.tailLeft.begin(), kernel.tailLeft.end(), 0.0f);
+        std::fill(kernel.tailRight.begin(), kernel.tailRight.end(), 0.0f);
+        return;
+    }
+
+    const std::size_t bins = static_cast<std::size_t>(partitionSize + 1);
+    const int rightInput = workspaceChannels > 1 ? 1 : 0;
+
+    auto addProduct = [&] (const std::vector<Bin>& spectra, int inputChannel)
+    {
+        Bin* acc = accumulator.data();
+
+        for (int part = 0; part < kernel.partitions; ++part)
+        {
+            const int slot = (spectrumHead - part + maxPartitions) % maxPartitions;
+            const Bin* input = inputSpectra[inputChannel].data() + static_cast<std::size_t>(slot) * bins;
+            const Bin* taps = spectra.data() + static_cast<std::size_t>(part) * bins;
+
+            for (std::size_t bin = 0; bin < bins; ++bin)
+                acc[bin] += input[bin] * taps[bin];
+        }
+    };
+
+    auto finish = [&] (std::vector<float>& destination)
+    {
+        float* scratch = fftScratch.data();
+        std::fill(scratch, scratch + 4 * partitionSize, 0.0f);
+
+        for (std::size_t bin = 0; bin < bins; ++bin)
+        {
+            scratch[2 * bin] = accumulator[bin].real();
+            scratch[2 * bin + 1] = accumulator[bin].imag();
+        }
+
+        partitionFft->performRealOnlyInverseTransform(scratch);
+        std::memcpy(destination.data(), scratch + partitionSize, sizeof(float) * static_cast<std::size_t>(partitionSize));
+        std::fill(accumulator.begin(), accumulator.end(), Bin {});
+    };
+
+    std::fill(accumulator.begin(), accumulator.end(), Bin {});
+
+    if (kernel.diagonal)
+    {
+        if (! kernel.leftIsDelay)
+        {
+            addProduct(kernel.specLL, 0);
+            finish(kernel.tailLeft);
+        }
+
+        const bool rightDelay = kernel.sameOnBoth ? kernel.leftIsDelay : kernel.rightIsDelay;
+
+        if (! rightDelay)
+        {
+            addProduct(kernel.sameOnBoth ? kernel.specLL : kernel.specRR, rightInput);
+            finish(kernel.tailRight);
+        }
+
+        return;
+    }
+
+    addProduct(kernel.specLL, 0);
+
+    if (workspaceChannels > 1)
+        addProduct(kernel.specLR, 1);
+
+    finish(kernel.tailLeft);
+    addProduct(kernel.specRL, 0);
+    addProduct(kernel.specRR, rightInput);
+    finish(kernel.tailRight);
 }
 
 void LinearPhaseStage::setMode(ProcessingMode newMode, bool snap) noexcept
@@ -495,13 +691,18 @@ void LinearPhaseStage::redesign(bool snap) noexcept
         }
     }
 
-    Kernel built;
+    // Built straight into the staged slot, whose buffers are preallocated, so
+    // a redesign does not allocate on the audio thread. A snap then swaps it in.
+    Kernel& built = staged;
     built.length = fftSize;
     built.latency = latency;
-    built.ll.assign(static_cast<std::size_t>(maxFir), 0.0f);
-    built.rr.assign(static_cast<std::size_t>(maxFir), 0.0f);
-    built.lr.assign(static_cast<std::size_t>(maxFir), 0.0f);
-    built.rl.assign(static_cast<std::size_t>(maxFir), 0.0f);
+    built.diagonal = true;
+    built.sameOnBoth = true;
+    built.leftIsDelay = true;
+    built.rightIsDelay = true;
+
+    for (auto* taps : { &built.ll, &built.rr, &built.lr, &built.rl })
+        std::fill(taps->begin(), taps->end(), 0.0f);
 
     bool any = false;
 
@@ -609,40 +810,20 @@ void LinearPhaseStage::redesign(bool snap) noexcept
         }
     }
 
+    transformKernel(built);
+    computeTail(built);
+
     if (snap || ! kernelReady)
     {
-        active = std::move(built);
+        std::swap(active, staged);
         fadingKernel = false;
         coeffMix = 0.0f;
     }
     else
     {
-        staged = std::move(built);
         fadingKernel = true;
         coeffMix = 0.0f;
     }
-
-    // The move above left the scratch vectors empty. Put the capacity back so
-    // the next redesign does not allocate on the audio thread.
-    const auto refill = [this] (Kernel& kernel)
-    {
-        if (static_cast<int>(kernel.ll.size()) < maxFir)
-            kernel.ll.assign(static_cast<std::size_t>(maxFir), 0.0f);
-
-        if (static_cast<int>(kernel.rr.size()) < maxFir)
-            kernel.rr.assign(static_cast<std::size_t>(maxFir), 0.0f);
-
-        if (static_cast<int>(kernel.lr.size()) < maxFir)
-            kernel.lr.assign(static_cast<std::size_t>(maxFir), 0.0f);
-
-        if (static_cast<int>(kernel.rl.size()) < maxFir)
-            kernel.rl.assign(static_cast<std::size_t>(maxFir), 0.0f);
-    };
-
-    if (snap || ! fadingKernel)
-        refill(staged);
-    else
-        refill(active);
 
     kernelReady = active.length > 0;
     designedChannels = (historyChannels > 0 && historyChannels < 2) ? 1 : 2;
@@ -745,13 +926,136 @@ void LinearPhaseStage::clockBypass(const juce::AudioBuffer<float>& dry) noexcept
     }
 }
 
-void LinearPhaseStage::renderKernel(const Kernel& kernel, float* left, float* right, int frames) const noexcept
+// Frames [start, start + frames) of one kernel: the first partitionSize taps
+// directly, plus the FFT tail for the partition being played.
+void LinearPhaseStage::renderKernel(const Kernel& kernel, float* left, float* right, int start, int frames) const noexcept
+{
+    if (directForTesting)
+    {
+        renderDirect(kernel, left, right, start, frames);
+        return;
+    }
+
+    if (kernel.length <= 0 || frames <= 0 || maxFir <= 0)
+        return;
+
+    const float* newestLeft = workspace[0].data() + (maxFir - 1) + start;
+    const float* newestRight = workspaceChannels > 1 ? workspace[1].data() + (maxFir - 1) + start : newestLeft;
+    const int head = std::min(partitionSize, kernel.length);
+    const bool tail = kernel.partitions > 0;
+    left += start;
+
+    if (right != nullptr)
+        right += start;
+
+    std::fill(left, left + frames, 0.0f);
+
+    if (right != nullptr)
+        std::fill(right, right + frames, 0.0f);
+
+    auto addTail = [&] (const std::vector<float>& source, float* destination)
+    {
+        if (tail)
+            juce::FloatVectorOperations::add(destination, source.data() + blockFill, frames);
+    };
+
+    auto renderOne = [&] (const std::vector<float>& coefficients, bool asDelay, const float* newest,
+                          const std::vector<float>& tailSource, float* destination)
+    {
+        if (asDelay)
+        {
+            readDelay(newest, kernel.latency, destination, frames);
+            return;
+        }
+
+        accumulate(coefficients.data(), head, newest, destination, frames);
+        addTail(tailSource, destination);
+    };
+
+    if (kernel.diagonal)
+    {
+        renderOne(kernel.ll, kernel.leftIsDelay, newestLeft, kernel.tailLeft, left);
+
+        if (right != nullptr)
+        {
+            if (kernel.sameOnBoth)
+                renderOne(kernel.ll, kernel.leftIsDelay, newestRight, kernel.tailRight, right);
+            else
+                renderOne(kernel.rr, kernel.rightIsDelay, newestRight, kernel.tailRight, right);
+        }
+
+        return;
+    }
+
+    accumulate(kernel.ll.data(), head, newestLeft, left, frames);
+
+    if (workspaceChannels > 1)
+        accumulate(kernel.lr.data(), head, newestRight, left, frames);
+
+    addTail(kernel.tailLeft, left);
+
+    if (right == nullptr)
+        return;
+
+    accumulate(kernel.rl.data(), head, newestLeft, right, frames);
+
+    if (workspaceChannels > 1)
+        accumulate(kernel.rr.data(), head, newestRight, right, frames);
+    else
+        accumulate(kernel.rr.data(), head, newestLeft, right, frames);
+
+    addTail(kernel.tailRight, right);
+}
+
+// Moves captured input frames [start, start + frames) into the partition
+// being collected, which never crosses a partition boundary here. When the
+// partition completes, the tails for the next one are computed.
+void LinearPhaseStage::feedInput(int start, int frames, bool renderTails) noexcept
+{
+    for (int channel = 0; channel < maxChannels; ++channel)
+        std::memcpy(inputBlock[channel].data() + blockFill,
+                    captured[channel].data() + start,
+                    sizeof(float) * static_cast<std::size_t>(frames));
+
+    blockFill += frames;
+
+    if (blockFill < partitionSize)
+        return;
+
+    pushInputBlock();
+
+    if (! renderTails)
+        return;
+
+    computeTail(active);
+
+    if (fadingKernel)
+        computeTail(staged);
+}
+
+void LinearPhaseStage::feedOnly(int frames) noexcept
+{
+    int start = 0;
+
+    while (start < frames)
+    {
+        const int count = std::min(frames - start, partitionSize - blockFill);
+        feedInput(start, count, false);
+        start += count;
+    }
+}
+
+void LinearPhaseStage::renderDirect(const Kernel& kernel, float* left, float* right, int start, int frames) const noexcept
 {
     if (kernel.length <= 0 || frames <= 0 || maxFir <= 0)
         return;
 
-    const float* newestLeft = workspace[0].data() + (maxFir - 1);
-    const float* newestRight = workspaceChannels > 1 ? workspace[1].data() + (maxFir - 1) : newestLeft;
+    const float* newestLeft = workspace[0].data() + (maxFir - 1) + start;
+    const float* newestRight = workspaceChannels > 1 ? workspace[1].data() + (maxFir - 1) + start : newestLeft;
+    left += start;
+
+    if (right != nullptr)
+        right += start;
 
     std::fill(left, left + frames, 0.0f);
 
@@ -809,27 +1113,51 @@ void LinearPhaseStage::apply(juce::AudioBuffer<float>& wet) noexcept
     if (dirty && producing)
         redesign(false);
 
-    if (! producing || ! kernelReady || capturedSamples <= 0)
-        return;
-
     const int channels = std::min(wet.getNumChannels(), capturedChannels);
     const int frames = std::min(wet.getNumSamples(), capturedSamples);
 
-    if (channels <= 0 || frames <= 0)
+    if (! producing || ! kernelReady || capturedSamples <= 0 || channels <= 0 || frames <= 0)
+    {
+        feedOnly(capturedSamples);
         return;
+    }
 
     float* leftA = renderA[0].data();
     float* rightA = channels > 1 ? renderA[1].data() : nullptr;
-    renderKernel(active, leftA, rightA, frames);
-
     float* leftB = nullptr;
     float* rightB = nullptr;
+    const bool renderStaged = fadingKernel && staged.length > 0;
 
-    if (fadingKernel && staged.length > 0)
+    if (renderStaged)
     {
         leftB = renderB[0].data();
         rightB = channels > 1 ? renderB[1].data() : nullptr;
-        renderKernel(staged, leftB, rightB, frames);
+    }
+
+    // Render up to each partition boundary, then let the input complete that
+    // partition, which computes the tails the next stretch plays.
+    for (int start = 0; start < frames;)
+    {
+        const int count = std::min(frames - start, partitionSize - blockFill);
+        renderKernel(active, leftA, rightA, start, count);
+
+        if (renderStaged)
+            renderKernel(staged, leftB, rightB, start, count);
+
+        feedInput(start, count, true);
+        start += count;
+    }
+
+    if (frames < capturedSamples)
+    {
+        int start = frames;
+
+        while (start < capturedSamples)
+        {
+            const int count = std::min(capturedSamples - start, partitionSize - blockFill);
+            feedInput(start, count, true);
+            start += count;
+        }
     }
 
     for (int index = 0; index < frames; ++index)
@@ -907,6 +1235,7 @@ void LinearPhaseStage::processBypassed(juce::AudioBuffer<float>& buffer) noexcep
 
     captureInput(buffer);
     inputCaptured = false;
+    feedOnly(capturedSamples);
 
     if (mode != ProcessingMode::linearPhase)
         return;
