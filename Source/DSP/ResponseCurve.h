@@ -62,27 +62,7 @@ inline double poleMagnitude(const PoleCoeff& coeff, double frequency, double sam
 
     const std::complex<double> state = beta / denom;
     const std::complex<double> lowpass = (g * (1.0 - state)) / (1.0 + g) + state;
-    const double shelf = static_cast<double>(coeff.linearGain);
-
-    std::complex<double> y = lowpass;
-
-    switch (coeff.kind)
-    {
-        case PoleKind::lowpass:
-            y = lowpass;
-            break;
-        case PoleKind::highpass:
-            y = 1.0 - lowpass;
-            break;
-        case PoleKind::lowShelf:
-            y = 1.0 + (shelf - 1.0) * lowpass;
-            break;
-        case PoleKind::highShelf:
-            y = 1.0 + (shelf - 1.0) * (1.0 - lowpass);
-            break;
-    }
-
-    return std::abs(y);
+    return std::abs(poleOutput(coeff, std::complex<double>(1.0, 0.0), lowpass));
 }
 
 inline float designedMagnitudeDb(const DesignedBand& designed, double frequency, double sampleRate) noexcept
