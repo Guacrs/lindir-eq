@@ -161,21 +161,7 @@ float DynamicGain::filterSample(Band& band, float input, int channel) noexcept
         const PoleCoeff& coeff = designed.pole[section];
         const float lowpass = tickPole(band.pole[ch][section], output, coeff.g);
 
-        switch (coeff.kind)
-        {
-            case PoleKind::lowpass:
-                output = lowpass;
-                break;
-            case PoleKind::highpass:
-                output = output - lowpass;
-                break;
-            case PoleKind::lowShelf:
-                output = output + (coeff.linearGain - 1.0f) * lowpass;
-                break;
-            case PoleKind::highShelf:
-                output = output + (coeff.linearGain - 1.0f) * (output - lowpass);
-                break;
-        }
+        output = poleOutput(coeff, output, lowpass);
     }
 
     return output * designed.makeup;

@@ -127,10 +127,17 @@ private:
         bool transparent = true;
         bool designDirty = true;
         bool stateSilent = true;
+        // While a control or the dynamic gain moves, the coefficients are
+        // rebuilt every redesignInterval samples rather than every sample;
+        // designStale marks a skipped rebuild so the settled value is exact.
+        int redesignCountdown = 0;
+        bool designStale = false;
+        bool controlsMoving = false;
 
         void clearState() noexcept;
         void applyPending() noexcept;
         void redesign(double sampleRate) noexcept;
+        void refreshDesign(double sampleRate, bool changing, int interval) noexcept;
         float processSample(float input, int channel) noexcept;
     };
 
@@ -141,6 +148,8 @@ private:
     std::atomic<float> dynamicMeter[maxBands] {};
     float gainScale = 1.0f;
     double sampleRate = 48000.0;
+    // About 0.08 ms: 4 samples at 44.1 and 48 kHz, 8 at 88.2 and 96 kHz.
+    int redesignInterval = 4;
     float duckStep = 1.0f;
     bool prepared = false;
     int activeSolo = -1;

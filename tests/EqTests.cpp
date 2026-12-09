@@ -90,10 +90,18 @@ double warped(double frequency, double cutoff, double sampleRate)
     return std::tan(pi * frequency / sampleRate) / std::tan(pi * cutoff / sampleRate);
 }
 
+// Bells and shelves are matched to the analog curve at the true frequency.
+// Cuts are still the bilinear Butterworth, on the warped axis above.
+double analogRatio(double frequency, double cutoff)
+{
+    return frequency / cutoff;
+}
+
 double bellExpected(double frequency, double cutoff, double q, double gainDb, double sampleRate)
 {
+    juce::ignoreUnused(sampleRate);
     const double A = std::pow(10.0, gainDb / 40.0);
-    const double w = warped(frequency, cutoff, sampleRate);
+    const double w = analogRatio(frequency, cutoff);
     const double k = 1.0 / q;
     const double w2 = w * w;
     const double numerator = (1.0 - w2) * (1.0 - w2) + (A * k * w) * (A * k * w);
@@ -103,8 +111,9 @@ double bellExpected(double frequency, double cutoff, double q, double gainDb, do
 
 double lowShelfExpected(double frequency, double cutoff, double q, double gainDb, double sampleRate)
 {
+    juce::ignoreUnused(sampleRate);
     const double A = std::pow(10.0, gainDb / 40.0);
-    const double w = warped(frequency, cutoff, sampleRate);
+    const double w = analogRatio(frequency, cutoff);
     const double a = std::sqrt(A) / q;
     const double numerator = std::hypot(A * (A - w * w), A * a * w);
     const double denominator = std::hypot(1.0 - A * w * w, a * w);
@@ -113,8 +122,9 @@ double lowShelfExpected(double frequency, double cutoff, double q, double gainDb
 
 double highShelfExpected(double frequency, double cutoff, double q, double gainDb, double sampleRate)
 {
+    juce::ignoreUnused(sampleRate);
     const double A = std::pow(10.0, gainDb / 40.0);
-    const double w = warped(frequency, cutoff, sampleRate);
+    const double w = analogRatio(frequency, cutoff);
     const double a = std::sqrt(A) / q;
     const double numerator = std::hypot(A * (1.0 - A * w * w), A * a * w);
     const double denominator = std::hypot(A - w * w, a * w);
@@ -150,7 +160,7 @@ bool finiteBuffer(const juce::AudioBuffer<float>& buffer)
 
 } // namespace
 
-TEST_CASE("Bell magnitude matches the cookbook curve")
+TEST_CASE("Bell magnitude matches the analog cookbook curve")
 {
     constexpr double sampleRate = 48000.0;
     const double cases[][4] = {
@@ -175,7 +185,7 @@ TEST_CASE("Bell magnitude matches the cookbook curve")
     }
 }
 
-TEST_CASE("Shelves match the cookbook curve and keep their outer gains")
+TEST_CASE("Shelves match the analog cookbook curve and keep their outer gains")
 {
     constexpr double sampleRate = 48000.0;
 
@@ -204,6 +214,120 @@ TEST_CASE("Shelves match the cookbook curve and keep their outer gains")
     const float steepMid = measureDb(steep, 250.0, sampleRate, 12000, 8000);
     REQUIRE(steepMid > gentleMid);
     REQUIRE(std::abs(measureDb(steep, 30.0, sampleRate, 16000, 8000) - 12.0f) < 0.4f);
+}
+
+TEST_CASE("Bells and shelves keep their analog shape near Nyquist")
+{
+    // Frequency, Q, gain, where to measure, and the sample rate. A bilinear
+    // bell or shelf this high is squeezed toward Nyquist: the old design read
+    // 2.7 dB low for the 12 kHz bell at 18 kHz, 3.6 dB short of the -9 dB
+    // bell at 19 kHz, 5.5 dB low for the 18 kHz bell at 19.5 kHz, and about
+    // 0.8 dB off for both shelves.
+    struct Row
+    {
+        lindir::EqType type;
+        double frequency;
+        double q;
+        double gain;
+        double measureAt;
+        double sampleRate;
+        float toleranceDb;
+    };
+
+    // The fit is loosest in the last few hundred hertz below Nyquist, so the
+    // rows measured there allow a little more.
+    const Row rows[] = {
+        { lindir::EqType::bell, 12000.0, 1.0, 6.0, 18000.0, 44100.0, 0.3f },
+        { lindir::EqType::bell, 12000.0, 1.0, 6.0, 9000.0, 44100.0, 0.2f },
+        { lindir::EqType::bell, 15000.0, 0.7, -9.0, 19000.0, 48000.0, 0.6f },
+        { lindir::EqType::bell, 18000.0, 2.0, 8.0, 19500.0, 44100.0, 1.0f },
+        { lindir::EqType::highShelf, 12000.0, 1.0, -8.0, 17000.0, 44100.0, 0.2f },
+        { lindir::EqType::lowShelf, 12000.0, 1.0, 6.0, 16000.0, 44100.0, 0.2f },
+    };
+
+    for (const auto& row : rows)
+    {
+        lindir::LindirEQAudioProcessor processor;
+        setBand(processor, 0, true, row.type, static_cast<float>(row.frequency),
+                static_cast<float>(row.gain), static_cast<float>(row.q), 12);
+        prepare(processor, row.sampleRate, 256);
+        const float measured = measureDb(processor, row.measureAt, row.sampleRate, 12000, 8000);
+        double expected = 0.0;
+
+        if (row.type == lindir::EqType::bell)
+            expected = bellExpected(row.measureAt, row.frequency, row.q, row.gain, row.sampleRate);
+        else if (row.type == lindir::EqType::lowShelf)
+            expected = lowShelfExpected(row.measureAt, row.frequency, row.q, row.gain, row.sampleRate);
+        else
+            expected = highShelfExpected(row.measureAt, row.frequency, row.q, row.gain, row.sampleRate);
+
+        INFO("type " << static_cast<int>(row.type) << " at " << row.frequency << " Hz, measured at "
+                     << row.measureAt << " Hz: " << measured << " dB, analog " << expected << " dB");
+        REQUIRE(std::abs(measured - static_cast<float>(expected)) < row.toleranceDb);
+    }
+}
+
+TEST_CASE("The drawn bell and shelf curves stay on the analog curve up to 20 kHz")
+{
+    // The curve the editor draws is the designed coefficients, so this covers
+    // the whole fit, not just a few sines. Typical settings: Q up to 8 for a
+    // bell, up to 2 for a shelf, gains up to 18 dB, centre up to 16 kHz.
+    for (const double sampleRate : { 44100.0, 48000.0, 96000.0 })
+    {
+        const double top = std::min(20000.0, 0.49 * sampleRate);
+        double worst = 0.0;
+
+        for (const double frequency : { 40.0, 200.0, 1000.0, 4000.0, 8000.0, 12000.0, 16000.0 })
+            for (const double q : { 0.3, 0.7071, 1.0, 2.0, 8.0 })
+                for (const double gain : { -18.0, -6.0, -1.0, 1.0, 6.0, 18.0 })
+                    for (const auto type : { lindir::EqType::bell, lindir::EqType::lowShelf, lindir::EqType::highShelf })
+                    {
+                        if (type != lindir::EqType::bell && q > 2.0)
+                            continue;
+
+                        lindir::BandTarget band;
+                        band.enabled = true;
+                        band.type = type;
+                        band.frequencyHz = static_cast<float>(frequency);
+                        band.gainDb = static_cast<float>(gain);
+                        band.q = static_cast<float>(q);
+                        band.slopeIndex = lindir::slopeIndexForDb(12);
+
+                        for (int point = 0; point < 200; ++point)
+                        {
+                            const double hz = 20.0 * std::pow(top / 20.0, point / 199.0);
+                            const double drawn = lindir::bandMagnitudeDb(band, hz, sampleRate);
+                            double analog = 0.0;
+
+                            if (type == lindir::EqType::bell)
+                                analog = bellExpected(hz, frequency, q, gain, sampleRate);
+                            else if (type == lindir::EqType::lowShelf)
+                                analog = lowShelfExpected(hz, frequency, q, gain, sampleRate);
+                            else
+                                analog = highShelfExpected(hz, frequency, q, gain, sampleRate);
+
+                            worst = std::max(worst, std::abs(drawn - analog));
+                        }
+                    }
+
+        WARN("worst drawn-vs-analog error at " << sampleRate << " Hz: " << worst << " dB");
+        REQUIRE(worst < (sampleRate > 50000.0 ? 0.3 : 1.25));
+    }
+}
+
+TEST_CASE("A narrow low bell is still exact at a high sample rate")
+{
+    // Far below Nyquist the analog curve has settled, so the band keeps the
+    // bilinear design, which is exact there.
+    lindir::BandTarget band;
+    band.enabled = true;
+    band.type = lindir::EqType::bell;
+    band.frequencyHz = 100.0f;
+    band.gainDb = 1.0f;
+    band.q = 40.0f;
+
+    for (const double hz : { 95.0, 99.0, 100.0, 101.0, 105.0 })
+        REQUIRE(std::abs(lindir::bandMagnitudeDb(band, hz, 96000.0) - bellExpected(hz, 100.0, 40.0, 1.0, 96000.0)) < 0.02);
 }
 
 TEST_CASE("Cut slopes follow Butterworth and the requested order")

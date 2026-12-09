@@ -48,7 +48,39 @@ void EqBank::Band::redesign(double sampleRate) noexcept
                             && std::abs(effectiveGain) < 1.0e-6f;
     transparent = unityBell || unityShelf;
     designDirty = false;
+    designStale = false;
     stateSilent = false;
+}
+
+void EqBank::Band::refreshDesign(double sampleRate, bool changing, int interval) noexcept
+{
+    if (designDirty)
+    {
+        redesign(sampleRate);
+        redesignCountdown = interval;
+        return;
+    }
+
+    if (changing)
+    {
+        if (--redesignCountdown <= 0)
+        {
+            redesign(sampleRate);
+            redesignCountdown = interval;
+        }
+        else
+        {
+            designStale = true;
+        }
+
+        return;
+    }
+
+    if (designStale)
+    {
+        redesign(sampleRate);
+        redesignCountdown = 0;
+    }
 }
 
 float EqBank::Band::processSample(float input, int channel) noexcept
@@ -76,21 +108,7 @@ float EqBank::Band::processSample(float input, int channel) noexcept
         const auto& coeff = designed.pole[section];
         const float lowpass = tickPole(pole[channel][section], output, coeff.g);
 
-        switch (coeff.kind)
-        {
-            case PoleKind::lowpass:
-                output = lowpass;
-                break;
-            case PoleKind::highpass:
-                output = output - lowpass;
-                break;
-            case PoleKind::lowShelf:
-                output = output + (coeff.linearGain - 1.0f) * lowpass;
-                break;
-            case PoleKind::highShelf:
-                output = output + (coeff.linearGain - 1.0f) * (output - lowpass);
-                break;
-        }
+        output = poleOutput(coeff, output, lowpass);
     }
 
     return output * designed.makeup;
@@ -115,6 +133,7 @@ void EqBank::prepare(double newSampleRate, int)
     sampleRate = newSampleRate > 1000.0 ? newSampleRate : 48000.0;
     const float coefficient = static_cast<float>(1.0 - std::exp(-1.0 / (smoothSeconds * sampleRate)));
     duckStep = static_cast<float>(1.0 / std::max(1.0, switchFadeSeconds * sampleRate));
+    redesignInterval = std::max(1, static_cast<int>(std::lround(sampleRate / 12000.0)));
     dynamics.setGainScale(gainScale);
     dynamics.prepare(sampleRate);
 
@@ -334,9 +353,13 @@ void EqBank::process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<f
 
             // Rebuild from the smoothed controls, and only while they are
             // moving. A settled coefficient set is already the one those
-            // controls describe, so a static mix does not pay for tan().
-            if (band.designDirty || band.frequency.moving || band.gain.moving || band.q.moving)
-                band.redesign(sampleRate);
+            // controls describe, so a static mix does not pay for a design.
+            // The rebuild itself happens in the band loop below, together
+            // with any dynamic gain change, so the two share one countdown.
+            band.controlsMoving = band.frequency.moving || band.gain.moving || band.q.moving;
+
+            if (band.controlsMoving)
+                band.designStale = true;
 
             anyActive = true;
         }
@@ -460,11 +483,12 @@ void EqBank::process(juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<f
                                                sideR,
                                                sideChannels);
 
-            if (! std::isfinite(band.dynamicDb) || std::abs(added - band.dynamicDb) > 1.0e-6f)
-            {
+            const bool dynamicMoved = ! std::isfinite(band.dynamicDb) || std::abs(added - band.dynamicDb) > 1.0e-6f;
+
+            if (dynamicMoved)
                 band.dynamicDb = std::isfinite(added) ? added : 0.0f;
-                band.redesign(sampleRate);
-            }
+
+            band.refreshDesign(sampleRate, dynamicMoved || band.controlsMoving, redesignInterval);
 
             applyStereo(&band, left, right, false);
         }

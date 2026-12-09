@@ -13,13 +13,21 @@ namespace lindir
 // Minimum-phase EQ sections.
 //
 // Bell and shelf magnitudes follow Robert Bristow-Johnson's Audio EQ Cookbook
-// (public domain): the analog peaking and shelving transfer functions, mapped
-// with a bilinear prewarp so the stated frequency lands on the digital cutoff.
-// The runtime topology is a trapezoidal-integrated state-variable filter
-// (Vadim Zavalishin, The Art of VA Filter Design; the shelf cutoff is shifted
-// by sqrt(A) the way Andrew Simper's linear SVF mixes do). That form stays
-// stable while frequency, Q, and gain move, which a coefficient-interpolated
-// direct form does not.
+// (public domain): the analog peaking and shelving transfer functions (the
+// shelf cutoff is shifted by sqrt(A) the way Andrew Simper's linear SVF mixes
+// do). They are matched to that analog magnitude at the true frequency rather
+// than through a bilinear map, so a bell or shelf near Nyquist keeps its analog
+// width and shape instead of being squeezed toward the top of the band. The
+// poles are the analog poles mapped exactly (impulse invariance), and the
+// numerator is a weighted least-squares fit of the magnitude-squared response,
+// which is linear in three power-spectrum terms (Martin Vicanek, "Matched
+// Second Order Digital Filters", 2016, describes that parameterisation). A cut
+// is the exact reciprocal of the matching boost, so it is designed as that
+// boost and inverted. The fitted biquad is then rewritten as an equivalent
+// trapezoidal-integrated state-variable filter (Vadim Zavalishin, The Art of
+// VA Filter Design), which is the runtime topology. That form stays stable
+// while frequency, Q, and gain move, which a coefficient-interpolated direct
+// form does not.
 //
 // Cuts are cascaded Butterworth sections (one-pole for the leftover odd order,
 // SVF biquads otherwise) using Q = 1 / (2 sin((2k-1) pi / (2n))). The band's
@@ -125,6 +133,10 @@ inline float auditionQ(float q) noexcept
     return std::max(0.5f, std::min(8.0f, q));
 }
 
+// The analog prototype a section stands for, kept for Natural Phase, which
+// compares the digital phase with the analog phase. analogWc is that
+// prototype's cutoff in radians per sample. 0 means the section is a plain
+// bilinear map of (k, m0, m1, m2) at 2 atan(g).
 struct SvfCoeff
 {
     float g = 0.0f;
@@ -132,6 +144,11 @@ struct SvfCoeff
     float m0 = 1.0f;
     float m1 = 0.0f;
     float m2 = 0.0f;
+    float analogWc = 0.0f;
+    float analogK = 0.0f;
+    float analogM0 = 1.0f;
+    float analogM1 = 0.0f;
+    float analogM2 = 0.0f;
 };
 
 enum class PoleKind
@@ -139,7 +156,9 @@ enum class PoleKind
     lowpass,
     highpass,
     lowShelf,
-    highShelf
+    highShelf,
+    // mix0 * input + mix1 * lowpass: any first-order section.
+    mix
 };
 
 struct PoleCoeff
@@ -147,7 +166,35 @@ struct PoleCoeff
     float g = 0.0f;
     PoleKind kind = PoleKind::lowpass;
     float linearGain = 1.0f;
+    float mix0 = 1.0f;
+    float mix1 = 0.0f;
+    // Analog prototype analogM0 + analogM1 * wc / (s + wc), wc = analogWc.
+    // 0 means the section is a bilinear map at 2 atan(g).
+    float analogWc = 0.0f;
+    float analogM0 = 1.0f;
+    float analogM1 = 0.0f;
 };
+
+// One first-order section's output from the shared one-pole lowpass.
+template <typename Sample>
+inline Sample poleOutput(const PoleCoeff& coeff, Sample input, Sample lowpass) noexcept
+{
+    switch (coeff.kind)
+    {
+        case PoleKind::lowpass:
+            return lowpass;
+        case PoleKind::highpass:
+            return input - lowpass;
+        case PoleKind::lowShelf:
+            return input + (static_cast<Sample>(coeff.linearGain) - Sample(1)) * lowpass;
+        case PoleKind::highShelf:
+            return input + (static_cast<Sample>(coeff.linearGain) - Sample(1)) * (input - lowpass);
+        case PoleKind::mix:
+            return static_cast<Sample>(coeff.mix0) * input + static_cast<Sample>(coeff.mix1) * lowpass;
+    }
+
+    return input;
+}
 
 struct DesignedBand
 {
@@ -201,6 +248,12 @@ inline double cutoffWarp(double hz, double sampleRate) noexcept
     return std::min(g, 1.0e4);
 }
 
+// The band frequency in radians per sample, under the same limit.
+inline double bandOmega(double hz, double sampleRate) noexcept
+{
+    return 6.28318530717958647692 * clampFrequency(hz, sampleRate) / sampleRate;
+}
+
 inline float clampQ(float q) noexcept
 {
     return std::max(minimumQ, std::min(maximumQ, q));
@@ -208,6 +261,311 @@ inline float clampQ(float q) noexcept
 
 namespace detail
 {
+
+// Matched-magnitude sections. Everything below runs in double and is only
+// called while a band's controls move, or once when they settle.
+
+// H(s) = (n2 s^2 + n1 s + n0) / (s^2 + k s + 1), with s = j w / wc.
+struct AnalogBiquad
+{
+    double wc = 1.0;
+    double k = 1.0;
+    double n2 = 1.0;
+    double n1 = 0.0;
+    double n0 = 1.0;
+};
+
+// b0 + b1 z^-1 + b2 z^-2 over 1 + a1 z^-1 + a2 z^-2.
+struct DigitalBiquad
+{
+    double b0 = 1.0;
+    double b1 = 0.0;
+    double b2 = 0.0;
+    double a1 = 0.0;
+    double a2 = 0.0;
+};
+
+inline constexpr double pi = 3.14159265358979323846;
+// Poles above this are held here. The numerator fit still targets the true
+// analog curve, so only the shape right at the top of the band is approximate.
+inline constexpr double matchedPoleLimit = 0.9 * pi;
+inline constexpr int matchedFitPoints = 24;
+
+inline double analogBiquadPower(const AnalogBiquad& analog, double omega) noexcept
+{
+    const double w = omega / analog.wc;
+    const double w2 = w * w;
+    const double numRe = analog.n0 - analog.n2 * w2;
+    const double numIm = analog.n1 * w;
+    const double denRe = 1.0 - w2;
+    const double denIm = analog.k * w;
+    const double den = denRe * denRe + denIm * denIm;
+    return den > 1.0e-300 ? (numRe * numRe + numIm * numIm) / den : 1.0;
+}
+
+// Analog poles mapped exactly, z = exp(s T). Over-damped pairs are two real
+// poles, written so neither exponent cancels.
+inline void matchedPoles(double wc, double k, double& a1, double& a2) noexcept
+{
+    const double w = std::min(wc, matchedPoleLimit);
+    const double zeta = 0.5 * k;
+
+    if (zeta < 1.0)
+    {
+        const double r = std::exp(-zeta * w);
+        a1 = -2.0 * r * std::cos(w * std::sqrt(1.0 - zeta * zeta));
+        a2 = r * r;
+        return;
+    }
+
+    const double root = std::sqrt(zeta * zeta - 1.0);
+    const double slow = std::exp(-w / (zeta + root));
+    const double fast = std::exp(-w * (zeta + root));
+    a1 = -(slow + fast);
+    a2 = slow * fast;
+}
+
+// |N(e^jw)|^2 = B0 (1 - p) + B1 p + B2 4 p (1 - p), p = sin^2(w / 2). B0 pins
+// the DC gain. B1 and B2 come from a least-squares fit of the target power,
+// weighted by its inverse so the error is relative (close to an error in dB).
+inline DigitalBiquad matchedBiquad(const AnalogBiquad& analog) noexcept
+{
+    DigitalBiquad out;
+    matchedPoles(analog.wc, analog.k, out.a1, out.a2);
+    const double A0 = (1.0 + out.a1 + out.a2) * (1.0 + out.a1 + out.a2);
+    const double A1 = (1.0 - out.a1 + out.a2) * (1.0 - out.a1 + out.a2);
+    const double A2 = -4.0 * out.a2;
+    const double B0 = analogBiquadPower(analog, 0.0) * A0;
+
+    const double top = 0.995 * pi;
+    const double bottom = std::min(analog.wc, 0.5) / 30.0;
+    const double ratio = std::pow(top / bottom, 1.0 / static_cast<double>(matchedFitPoints - 1));
+    double s11 = 0.0, s12 = 0.0, s22 = 0.0, r1 = 0.0, r2 = 0.0;
+    double omega = bottom;
+
+    for (int index = 0; index < matchedFitPoints; ++index, omega *= ratio)
+    {
+        const double half = std::sin(0.5 * omega);
+        const double p1 = half * half;
+        const double p0 = 1.0 - p1;
+        const double p2 = 4.0 * p0 * p1;
+        const double target = analogBiquadPower(analog, omega) * (A0 * p0 + A1 * p1 + A2 * p2);
+
+        if (! (target > 1.0e-300))
+            continue;
+
+        const double u1 = p1 / target;
+        const double u2 = p2 / target;
+        const double v = (target - B0 * p0) / target;
+        s11 += u1 * u1;
+        s12 += u1 * u2;
+        s22 += u2 * u2;
+        r1 += u1 * v;
+        r2 += u2 * v;
+    }
+
+    double B1 = analogBiquadPower(analog, pi) * A1;
+    double B2 = 0.0;
+    const double det = s11 * s22 - s12 * s12;
+
+    if (std::abs(det) > 1.0e-12 * s11 * s22)
+    {
+        B1 = (r1 * s22 - r2 * s12) / det;
+        B2 = (s11 * r2 - s12 * r1) / det;
+    }
+    else if (s22 > 0.0)
+    {
+        B2 = (r2 - s12 * B1) / s22;
+    }
+
+    // Back from power terms to a minimum-phase numerator.
+    const double root0 = std::sqrt(std::max(B0, 0.0));
+    const double root1 = std::sqrt(std::max(B1, 0.0));
+    const double W = 0.5 * (root0 + root1);
+    B2 = std::max(B2, -W * W);
+    out.b0 = 0.5 * (W + std::sqrt(W * W + B2));
+    out.b1 = 0.5 * (root0 - root1);
+    out.b2 = out.b0 > 0.0 ? -B2 / (4.0 * out.b0) : 0.0;
+    return out;
+}
+
+inline DigitalBiquad invertBiquad(const DigitalBiquad& in) noexcept
+{
+    if (std::abs(in.b0) < 1.0e-300)
+        return {};
+
+    DigitalBiquad out;
+    out.b0 = 1.0 / in.b0;
+    out.b1 = in.a1 / in.b0;
+    out.b2 = in.a2 / in.b0;
+    out.a1 = in.b1 / in.b0;
+    out.a2 = in.b2 / in.b0;
+    return out;
+}
+
+// The trapezoidal SVF is the bilinear map of (m0 s^2 + (m0 k + m1) s + m0 + m2)
+// / (s^2 + k s + 1) at s = (1 / g) (z - 1) / (z + 1). Undo that map to read
+// g, k, and the mix weights off any stable biquad.
+inline SvfCoeff svfFromBiquad(const DigitalBiquad& biquad) noexcept
+{
+    const double d2 = 1.0 - biquad.a1 + biquad.a2;
+    const double d1 = 2.0 * (1.0 - biquad.a2);
+    const double d0 = 1.0 + biquad.a1 + biquad.a2;
+    const double n2 = biquad.b0 - biquad.b1 + biquad.b2;
+    const double n1 = 2.0 * (biquad.b0 - biquad.b2);
+    const double n0 = biquad.b0 + biquad.b1 + biquad.b2;
+    SvfCoeff coeff;
+
+    if (! (d2 > 0.0) || ! (d0 > 0.0))
+        return coeff;
+
+    const double g = std::sqrt(d0 / d2);
+    const double k = d1 * g / d0;
+    const double m0 = n2 / d2;
+    coeff.g = static_cast<float>(g);
+    coeff.k = static_cast<float>(k);
+    coeff.m0 = static_cast<float>(m0);
+    coeff.m1 = static_cast<float>(n1 * g / d0 - m0 * k);
+    coeff.m2 = static_cast<float>(n0 / d0 - m0);
+    return coeff;
+}
+
+inline void keepAnalog(SvfCoeff& coeff, const SvfCoeff& analog, double wc) noexcept
+{
+    coeff.analogWc = static_cast<float>(wc);
+    coeff.analogK = analog.k;
+    coeff.analogM0 = analog.m0;
+    coeff.analogM1 = analog.m1;
+    coeff.analogM2 = analog.m2;
+}
+
+// First order: (b0 + b1 z^-1) / (1 + a1 z^-1).
+struct DigitalPole
+{
+    double b0 = 1.0;
+    double b1 = 0.0;
+    double a1 = 0.0;
+};
+
+// Low-shelf boost (s + L wc) / (s + wc), L > 1, pole mapped exactly and the
+// Nyquist power fitted the same way as the biquad.
+inline DigitalPole matchedLowShelfPoleBoost(double wc, double linear) noexcept
+{
+    DigitalPole out;
+    out.a1 = -std::exp(-std::min(wc, matchedPoleLimit));
+    const double A0 = (1.0 + out.a1) * (1.0 + out.a1);
+    const double A1 = (1.0 - out.a1) * (1.0 - out.a1);
+    const double B0 = linear * linear * A0;
+    const double top = 0.995 * pi;
+    const double bottom = std::min(wc, 0.5) / 30.0;
+    const double ratio = std::pow(top / bottom, 1.0 / static_cast<double>(matchedFitPoints - 1));
+    double suu = 0.0, suv = 0.0;
+    double omega = bottom;
+
+    for (int index = 0; index < matchedFitPoints; ++index, omega *= ratio)
+    {
+        const double half = std::sin(0.5 * omega);
+        const double p1 = half * half;
+        const double p0 = 1.0 - p1;
+        const double w = omega / wc;
+        const double power = (w * w + linear * linear) / (w * w + 1.0);
+        const double target = power * (A0 * p0 + A1 * p1);
+        const double u = p1 / target;
+        const double v = (target - B0 * p0) / target;
+        suu += u * u;
+        suv += u * v;
+    }
+
+    const double B1 = suu > 0.0 ? std::max(suv / suu, 0.0) : A1;
+    const double root0 = std::sqrt(B0);
+    const double root1 = std::sqrt(B1);
+    out.b0 = 0.5 * (root0 + root1);
+    out.b1 = 0.5 * (root0 - root1);
+    return out;
+}
+
+// The one-pole lowpass is c (1 + z^-1) / (1 + a1 z^-1), a1 = (g - 1) / (g + 1),
+// c = g / (1 + g); any first-order section is mix0 + mix1 times it.
+inline PoleCoeff poleFromDigital(const DigitalPole& pole) noexcept
+{
+    PoleCoeff coeff;
+    const double g = (1.0 + pole.a1) / (1.0 - pole.a1);
+    const double c = g / (1.0 + g);
+    const double m0 = (pole.b0 - pole.b1) / (1.0 - pole.a1);
+    coeff.g = static_cast<float>(g);
+    coeff.kind = PoleKind::mix;
+    coeff.mix0 = static_cast<float>(m0);
+    coeff.mix1 = static_cast<float>(c > 0.0 ? (pole.b0 - m0) / c : 0.0);
+    return coeff;
+}
+
+// First-order low or high shelf with its pole at wc and a gain of gainDb at
+// the far end, matched to (s + L wc) / (s + wc) or (L s + wc) / (s + wc).
+// Each case is the boost design, reciprocal or scaled:
+//   low cut  = 1 / boost(wc / L)       high boost = L / boost(wc / L)
+//   high cut = boost(wc) / L
+inline PoleCoeff matchedShelfPole(double wc, double gainDb, bool high) noexcept
+{
+    const double linear = std::exp(std::abs(gainDb) * (2.302585092994046 / 20.0));
+    const bool boost = gainDb > 0.0;
+    const double signedLinear = boost ? linear : 1.0 / linear;
+
+    // Settled well below Nyquist: the bilinear one-pole is as close and
+    // cheaper (see analogSettled below for the biquads).
+    {
+        bool settled = true;
+        const double farEnd = high ? signedLinear : 1.0;
+
+        for (const double omega : { 0.5 * pi, 0.75 * pi, pi })
+        {
+            const std::complex<double> s(0.0, omega);
+            const std::complex<double> lowpass = wc / (s + wc);
+            const std::complex<double> response = high ? signedLinear + (1.0 - signedLinear) * lowpass
+                                                       : 1.0 + (signedLinear - 1.0) * lowpass;
+            const double db = 20.0 * std::log10(std::max(std::abs(response) / farEnd, 1.0e-300));
+
+            if (std::abs(db) >= 0.005)
+            {
+                settled = false;
+                break;
+            }
+        }
+
+        if (settled || std::abs(gainDb) < 1.0e-6)
+        {
+            PoleCoeff pole;
+            pole.g = static_cast<float>(std::min(std::tan(0.5 * std::min(wc, 0.99 * pi)), 1.0e4));
+            pole.kind = high ? PoleKind::highShelf : PoleKind::lowShelf;
+            pole.linearGain = static_cast<float>(signedLinear);
+            return pole;
+        }
+    }
+
+    const bool useShifted = high == boost;
+    DigitalPole design = matchedLowShelfPoleBoost(useShifted ? wc / linear : wc, linear);
+
+    if (high ? boost : ! boost)
+    {
+        // Reciprocal, and the high boost is also scaled by L.
+        const double scale = high ? linear : 1.0;
+        DigitalPole flipped;
+        flipped.b0 = scale / design.b0;
+        flipped.b1 = scale * design.a1 / design.b0;
+        flipped.a1 = design.b1 / design.b0;
+        design = flipped;
+    }
+    else if (high)
+    {
+        design.b0 /= linear;
+        design.b1 /= linear;
+    }
+
+    PoleCoeff coeff = poleFromDigital(design);
+    coeff.analogWc = static_cast<float>(wc);
+    coeff.analogM0 = static_cast<float>(high ? signedLinear : 1.0);
+    coeff.analogM1 = static_cast<float>(high ? 1.0 - signedLinear : signedLinear - 1.0);
+    return coeff;
+}
 
 inline void appendSvf(DesignedBand& band, const SvfCoeff& coeff)
 {
@@ -263,6 +621,103 @@ inline SvfCoeff shelfCoeff(double g, double q, double gainDb, bool high)
         coeff.m2 = static_cast<float>(A * A - 1.0);
     }
 
+    return coeff;
+}
+
+// Where the analog curve has already reached its far-end level well below
+// Nyquist, the bilinear map is as close as the fit (closer for a narrow
+// low-frequency band) and costs a tan() instead of a fit, so it is kept there.
+// The test is the analog level at a half, three quarters, and all of Nyquist.
+inline constexpr double bilinearSettledDb = 0.005;
+// A shelf this resonant is a peak and a dip close together, which neither
+// design follows well near Nyquist; the bilinear one is the safer of the two.
+inline constexpr double matchedShelfMaxQ = 12.0;
+
+inline bool analogSettled(const SvfCoeff& analog, double wc, double farEndDb) noexcept
+{
+    AnalogBiquad curve;
+    curve.wc = wc;
+    curve.k = analog.k;
+    curve.n2 = analog.m0;
+    curve.n1 = static_cast<double>(analog.m0) * analog.k + analog.m1;
+    curve.n0 = static_cast<double>(analog.m0) + analog.m2;
+
+    for (const double omega : { 0.5 * pi, 0.75 * pi, pi })
+    {
+        const double db = 10.0 * std::log10(std::max(analogBiquadPower(curve, omega), 1.0e-300));
+
+        if (std::abs(db - farEndDb) >= bilinearSettledDb)
+            return false;
+    }
+
+    return true;
+}
+
+// The cookbook bell, matched to its analog magnitude at the true frequency.
+// omega is the band frequency in radians per sample.
+inline SvfCoeff matchedBellCoeff(double omega, double q, double gainDb)
+{
+    const SvfCoeff analog = bellCoeff(std::tan(0.5 * std::min(omega, 0.99 * pi)), q, gainDb);
+
+    if (std::abs(gainDb) < 1.0e-6 || analogSettled(analog, omega, 0.0))
+        return analog;
+
+    const double A = std::exp(std::abs(gainDb) * (2.302585092994046 / 40.0));
+    AnalogBiquad boost;
+    boost.wc = omega;
+    boost.k = 1.0 / (q * A);
+    boost.n2 = 1.0;
+    boost.n1 = boost.k * A * A;
+    boost.n0 = 1.0;
+    DigitalBiquad digital = matchedBiquad(boost);
+
+    if (gainDb < 0.0)
+        digital = invertBiquad(digital);
+
+    SvfCoeff coeff = svfFromBiquad(digital);
+    keepAnalog(coeff, analog, omega);
+    return coeff;
+}
+
+// The Simper shelf, matched the same way. Every case comes from the low-shelf
+// boost, whose poles sit at omega / sqrt(A), below the band frequency:
+//   low cut = 1 / boost    high boost = A^2 / boost    high cut = boost / A^2
+inline SvfCoeff matchedShelfCoeff(double omega, double q, double gainDb, bool high)
+{
+    const SvfCoeff analog = shelfCoeff(std::tan(0.5 * std::min(omega, 0.99 * pi)), q, gainDb, high);
+    const double signedRoot = std::exp(gainDb * (2.302585092994046 / 80.0));
+    const double analogWc = high ? omega * signedRoot : omega / signedRoot;
+
+    if (std::abs(gainDb) < 1.0e-6 || q > matchedShelfMaxQ || analogSettled(analog, analogWc, high ? gainDb : 0.0))
+        return analog;
+
+    const double A = std::exp(std::abs(gainDb) * (2.302585092994046 / 40.0));
+    AnalogBiquad boost;
+    boost.wc = omega / std::sqrt(A);
+    boost.k = 1.0 / q;
+    boost.n2 = 1.0;
+    boost.n1 = boost.k * A;
+    boost.n0 = A * A;
+    DigitalBiquad digital = matchedBiquad(boost);
+    const bool positive = gainDb > 0.0;
+
+    if (high == positive)
+    {
+        const double scale = high ? A * A : 1.0;
+        digital = invertBiquad(digital);
+        digital.b0 *= scale;
+        digital.b1 *= scale;
+        digital.b2 *= scale;
+    }
+    else if (high)
+    {
+        digital.b0 /= A * A;
+        digital.b1 /= A * A;
+        digital.b2 /= A * A;
+    }
+
+    SvfCoeff coeff = svfFromBiquad(digital);
+    keepAnalog(coeff, analog, analogWc);
     return coeff;
 }
 
@@ -329,26 +784,7 @@ inline double onePoleLinearMagnitude(const PoleCoeff& coeff, double frequency, d
 
     const std::complex<double> state = beta / denom;
     const std::complex<double> lowpass = (g * (1.0 - state)) / (1.0 + g) + state;
-    const double shelf = static_cast<double>(coeff.linearGain);
-    std::complex<double> response = lowpass;
-
-    switch (coeff.kind)
-    {
-        case PoleKind::lowpass:
-            response = lowpass;
-            break;
-        case PoleKind::highpass:
-            response = 1.0 - lowpass;
-            break;
-        case PoleKind::lowShelf:
-            response = 1.0 + (shelf - 1.0) * lowpass;
-            break;
-        case PoleKind::highShelf:
-            response = 1.0 + (shelf - 1.0) * (1.0 - lowpass);
-            break;
-    }
-
-    return std::abs(response);
+    return std::abs(poleOutput(coeff, std::complex<double>(1.0, 0.0), lowpass));
 }
 
 // A straight slope on the log-frequency axis, pivoted so the band frequency
@@ -365,11 +801,19 @@ inline void appendFlatTilt(DesignedBand& designed, double pivotHz, double dbPerO
     {
         const double fraction = sections == 1 ? 0.5 : static_cast<double>(index) / static_cast<double>(sections - 1);
         const double hz = fStart * std::pow(fEnd / fStart, fraction);
-        PoleCoeff pole;
-        pole.g = static_cast<float>(cutoffWarp(hz, sampleRate));
-        pole.kind = PoleKind::lowShelf;
-        pole.linearGain = static_cast<float>(std::exp(stepDb * (2.302585092994046 / 20.0)));
-        appendPole(designed, pole);
+
+        if (std::abs(stepDb) < 1.0e-6)
+        {
+            PoleCoeff pole;
+            pole.g = static_cast<float>(cutoffWarp(hz, sampleRate));
+            pole.kind = PoleKind::lowShelf;
+            pole.linearGain = static_cast<float>(std::exp(stepDb * (2.302585092994046 / 20.0)));
+            appendPole(designed, pole);
+        }
+        else
+        {
+            appendPole(designed, matchedShelfPole(bandOmega(hz, sampleRate), stepDb, false));
+        }
     }
 
     double magnitude = 1.0;
@@ -401,22 +845,41 @@ inline void appendShelfOfOrder(DesignedBand& designed, double frequency, double 
     const int poles = order - biquads * 2;
     const int sections = biquads + poles;
     const double gainEach = sections > 0 ? gainDb / static_cast<double>(sections) : gainDb;
-    const double g = cutoffWarp(frequency, sampleRate);
+    const double omega = bandOmega(frequency, sampleRate);
     const double userQ = std::max(0.1, std::min(80.0, q));
+
+    // Every section after the first is the same Butterworth shelf, so it is
+    // designed once.
+    SvfCoeff butterworthSection;
 
     for (int index = 0; index < biquads; ++index)
     {
-        const double sectionQ = index == 0 ? userQ : static_cast<double>(butterworthQ);
-        appendSvf(designed, shelfCoeff(g, sectionQ, gainEach, high));
+        if (index == 0)
+        {
+            appendSvf(designed, matchedShelfCoeff(omega, userQ, gainEach, high));
+            continue;
+        }
+
+        if (index == 1)
+            butterworthSection = matchedShelfCoeff(omega, static_cast<double>(butterworthQ), gainEach, high);
+
+        appendSvf(designed, butterworthSection);
     }
 
     if (poles > 0)
     {
-        PoleCoeff pole;
-        pole.g = static_cast<float>(g);
-        pole.kind = high ? PoleKind::highShelf : PoleKind::lowShelf;
-        pole.linearGain = static_cast<float>(std::exp(gainEach * (2.302585092994046 / 20.0)));
-        appendPole(designed, pole);
+        if (std::abs(gainEach) < 1.0e-6)
+        {
+            PoleCoeff pole;
+            pole.g = static_cast<float>(cutoffWarp(frequency, sampleRate));
+            pole.kind = high ? PoleKind::highShelf : PoleKind::lowShelf;
+            pole.linearGain = 1.0f;
+            appendPole(designed, pole);
+        }
+        else
+        {
+            appendPole(designed, matchedShelfPole(omega, gainEach, high));
+        }
     }
 }
 
@@ -479,7 +942,7 @@ inline DesignedBand designBand(EqType type, float frequencyHz, float gainDb, flo
     switch (type)
     {
         case EqType::bell:
-            detail::appendSvf(designed, detail::bellCoeff(g, q, gain));
+            detail::appendSvf(designed, detail::matchedBellCoeff(bandOmega(frequency, sampleRate), q, gain));
             break;
 
         case EqType::lowShelf:

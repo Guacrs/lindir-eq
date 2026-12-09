@@ -99,14 +99,17 @@ inline std::complex<double> svfResponse(const SvfCoeff& coeff, double omega) noe
 // prototype, so its phase equals this response at tan(w/2) rather than at w.
 inline std::complex<double> analogSvfResponse(const SvfCoeff& coeff, double omega) noexcept
 {
+    // A matched section keeps its own analog prototype. Otherwise the section
+    // is the bilinear map of (k, m0, m1, m2) at 2 atan(g).
+    const bool matched = coeff.analogWc > 0.0f;
     const double g = std::min(static_cast<double>(coeff.g), 1.0e4);
-    const double wc = 2.0 * std::atan(std::max(g, 0.0));
+    const double wc = matched ? static_cast<double>(coeff.analogWc) : 2.0 * std::atan(std::max(g, 0.0));
 
     if (wc < 1.0e-12)
         return 1.0;
 
     const std::complex<double> sn(0.0, omega / wc);
-    const double k = static_cast<double>(coeff.k);
+    const double k = static_cast<double>(matched ? coeff.analogK : coeff.k);
     const std::complex<double> den = sn * sn + k * sn + 1.0;
 
     if (std::abs(den) < 1.0e-18)
@@ -114,6 +117,11 @@ inline std::complex<double> analogSvfResponse(const SvfCoeff& coeff, double omeg
 
     const std::complex<double> lp = 1.0 / den;
     const std::complex<double> bp = sn * lp;
+
+    if (matched)
+        return static_cast<double>(coeff.analogM0) + static_cast<double>(coeff.analogM1) * bp
+             + static_cast<double>(coeff.analogM2) * lp;
+
     return static_cast<double>(coeff.m0) + static_cast<double>(coeff.m1) * bp + static_cast<double>(coeff.m2) * lp;
 }
 
@@ -135,44 +143,24 @@ inline std::complex<double> poleResponse(const PoleCoeff& coeff, double omega) n
     const std::complex<double> z = std::polar(1.0, omega);
     const double g = static_cast<double>(coeff.g);
     const std::complex<double> lowpass = onePoleLowpass(g, z);
-    const double shelf = static_cast<double>(coeff.linearGain);
-
-    switch (coeff.kind)
-    {
-        case PoleKind::lowpass:
-            return lowpass;
-        case PoleKind::highpass:
-            return 1.0 - lowpass;
-        case PoleKind::lowShelf:
-            return 1.0 + (shelf - 1.0) * lowpass;
-        case PoleKind::highShelf:
-            return 1.0 + (shelf - 1.0) * (1.0 - lowpass);
-    }
-
-    return 1.0;
+    return poleOutput(coeff, std::complex<double>(1.0, 0.0), lowpass);
 }
 
 inline std::complex<double> analogPoleResponse(const PoleCoeff& coeff, double omega) noexcept
 {
-    const double g = std::min(static_cast<double>(coeff.g), 1.0e4);
-    const double wc = 2.0 * std::atan(std::max(g, 0.0));
     const std::complex<double> s(0.0, omega);
-    const std::complex<double> lowpass = wc < 1.0e-12 ? std::complex<double>(1.0, 0.0) : wc / (s + wc);
-    const double shelf = static_cast<double>(coeff.linearGain);
 
-    switch (coeff.kind)
+    // A matched section keeps its own analog prototype.
+    if (coeff.analogWc > 0.0f)
     {
-        case PoleKind::lowpass:
-            return lowpass;
-        case PoleKind::highpass:
-            return 1.0 - lowpass;
-        case PoleKind::lowShelf:
-            return 1.0 + (shelf - 1.0) * lowpass;
-        case PoleKind::highShelf:
-            return 1.0 + (shelf - 1.0) * (1.0 - lowpass);
+        const double wc = static_cast<double>(coeff.analogWc);
+        return static_cast<double>(coeff.analogM0) + static_cast<double>(coeff.analogM1) * (wc / (s + wc));
     }
 
-    return 1.0;
+    const double g = std::min(static_cast<double>(coeff.g), 1.0e4);
+    const double wc = 2.0 * std::atan(std::max(g, 0.0));
+    const std::complex<double> lowpass = wc < 1.0e-12 ? std::complex<double>(1.0, 0.0) : wc / (s + wc);
+    return poleOutput(coeff, std::complex<double>(1.0, 0.0), lowpass);
 }
 
 inline void accumulate(const DesignedBand& designed, double omega,
